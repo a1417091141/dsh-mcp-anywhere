@@ -13,6 +13,7 @@ import { listSessions, probeDsh, runTask } from "./dsh.js";
 import { copyPath, deletePath, findFiles, listDir, movePath, readText, searchTree, statPath, writeText } from "./fsops.js";
 import { displayPath, toNativePath } from "./paths.js";
 import { registerDesktopTools } from "./desktop.js";
+import { registerBrowserTools } from "./browser.js";
 
 const TOOL_LOG_LIMIT = 200;
 
@@ -341,6 +342,7 @@ export function buildServer(config) {
     },
   );
   registerDesktopTools(registerTool, config, { text, failure });
+  registerBrowserTools(registerTool, config, { text, failure });
 
   server.__lazyHiddenSet = new Set();
   if (lazyEnabled) {
@@ -348,7 +350,7 @@ export function buildServer(config) {
       "gateway_tools",
       {
         title: "Reveal gateway tools (lazy entry)",
-        description: "Reveal this PC gateway's tools for the session. Lazy loading is on, so only this entry is visible until you call it. Categories - files: list_dir, read_text, write_text, stat_path, search_text, move_path, copy_path, delete_path, find_files, file_hash, zip_compress, zip_extract; shell and DSH: shell, dsh_run, dsh_sessions, sys_info; desktop: screenshot, screenshot_window, ui_tree, find_on_screen, screen_info, mouse_move, mouse_click, mouse_drag, mouse_scroll, type_text, key_press, list_windows, focus_window, window_control, open_app, list_processes, kill_process, clipboard_get, clipboard_set, notify, wait. Call with no arguments to reveal all tools, or pass query (a word from a tool name or description, e.g. screenshot) or names to reveal only what you need. Revealed tools join your tool list from the next step and stay available until the session ends.",
+        description: "Reveal this PC gateway's tools for the session. Lazy loading is on, so only this entry is visible until you call it. Categories - files: list_dir, read_text, write_text, stat_path, search_text, move_path, copy_path, delete_path, find_files, file_hash, zip_compress, zip_extract; shell and DSH: shell, dsh_run, dsh_sessions, sys_info; desktop: screenshot, screenshot_window, ui_tree, find_on_screen, screen_info, mouse_move, mouse_click, mouse_drag, mouse_scroll, type_text, key_press, list_windows, focus_window, window_control, open_app, list_processes, kill_process, clipboard_get, clipboard_set, notify, wait; browser: browser_launch, browser_pages, browser_navigate, browser_read, browser_click, browser_fill, browser_keys, browser_eval, browser_screenshot, browser_wait, browser_upload, browser_downloads. Call with no arguments to reveal all tools, or pass query (a word from a tool name or description, e.g. screenshot) or names to reveal only what you need. Revealed tools join your tool list from the next step and stay available until the session ends.",
         inputSchema: {
           query: z.string().optional().describe("Only reveal tools whose name or description contains this text"),
           names: z.array(z.string()).optional().describe("Only reveal these tool names"),

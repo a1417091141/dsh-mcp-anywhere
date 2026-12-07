@@ -1,12 +1,12 @@
 # dsh-mcp-anywhere：DSH 远程控制网关插件
 
-给 DeepSeek Harness（DSH）用的插件 + MCP 网关服务。装好后，外部 MCP 客户端可以通过网络连接这台 Windows 电脑：读写文件、执行命令、派活给 DSH，另外还有完整的桌面控制（看屏幕、动鼠标键盘、操作窗口和剪贴板、读界面结构树），共 37 个工具。
+给 DeepSeek Harness（DSH）用的插件 + MCP 网关服务。装好后，外部 MCP 客户端可以通过网络连接这台 Windows 电脑：读写文件、执行命令、派活给 DSH，另外还有完整的桌面控制和真实浏览器自动化（读页面、点元素、填表单、执行脚本）（看屏幕、动鼠标键盘、操作窗口和剪贴板、读界面结构树），共 49 个工具。
 
 仓库地址：https://github.com/a1417091141/dsh-mcp-anywhere
 
 ![演示 / Demo](docs/images/demo.gif)
 
-**English** — Turn a Windows PC into a network MCP server for DeepSeek Harness (DSH): files, shell, full desktop control and DSH task delegation behind a bearer token — 37 tools, managed from a built-in panel with connection history, per-tool toggles, security logs and one-click self-update. Works with any MCP client, not just DSH. Full English documentation: [docs/DETAIL.en.md](docs/DETAIL.en.md).
+**English** — Turn a Windows PC into a network MCP server for DeepSeek Harness (DSH): files, shell, full desktop control, real browser automation and DSH task delegation behind a bearer token — 49 tools, managed from a built-in panel with connection history, per-tool toggles, security logs and one-click self-update. Works with any MCP client, not just DSH. Full English documentation: [docs/DETAIL.en.md](docs/DETAIL.en.md).
 
 ## 包里有什么
 
@@ -66,13 +66,14 @@ DSH 插件页里的插件介绍与管理面板，装好后直接在这里启动�
 - 请求头：`Authorization: Bearer <令牌>`
 - 只在局域网用就填内网 IP；要公网访问，需要在路由器上把 8787 端口转发到这台电脑，并放行 Windows 防火墙（以管理员身份运行一次 `server/start-gateway.ps1` 可自动放行）
 
-## 工具清单（37 个）
+## 工具清单（49 个）
 
 - 文件与系统：sys_info、list_dir、read_text、write_text、stat_path、search_text、find_files、file_hash、zip_compress、zip_extract、move_path、copy_path、delete_path、shell
 - DSH 联动：dsh_run、dsh_sessions
 - 桌面控制：screen_info、screenshot、screenshot_window、find_on_screen、ui_tree、mouse_move、mouse_click、mouse_drag、mouse_scroll、type_text、key_press、list_windows、focus_window、window_control、open_app、list_processes、kill_process、clipboard_get、clipboard_set、notify、wait
+- 浏览器控制：browser_launch、browser_pages、browser_navigate、browser_read、browser_click、browser_fill、browser_keys、browser_eval、browser_screenshot、browser_wait、browser_upload、browser_downloads（网关自带的 Edge/Chrome，独立持久配置：登录态能保留、窗口可见、随时人工接管；控制不了你日常用的浏览器配置，这是 Chromium 的限制）
 
-外加一个按需展开模式的展开入口 gateway_tools（不算在 37 个里）。
+外加一个按需展开模式的展开入口 gateway_tools（不算在 49 个里）。
 
 ## 可选配置（环境变量）
 
