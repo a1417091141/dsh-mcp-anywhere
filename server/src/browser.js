@@ -34,7 +34,7 @@ const BROWSERS = [
   { id: "chrome-canary", exeName: "chrome.exe", exePaths: [join(LA_DIR, "Google\\Chrome SxS\\Application\\chrome.exe"), join(PF_DIR, "Google\\Chrome SxS\\Application\\chrome.exe")], userDataDir: join(LA_DIR, "Google\\Chrome SxS\\User Data") },
   { id: "360x", exeName: "360ChromeX.exe", exePaths: [join(LA_DIR, "360ChromeX\\Chrome\\Application\\360ChromeX.exe"), join(PF86_DIR, "360\\360ChromeX\\Chrome\\Application\\360ChromeX.exe")], userDataDir: null },
   { id: "360", exeName: "360chrome.exe", exePaths: [join(LA_DIR, "360Chrome\\Chrome\\Application\\360chrome.exe"), join(PF86_DIR, "360\\360Chrome\\Chrome\\Application\\360chrome.exe")], userDataDir: null },
-  { id: "qq", exeName: "QQBrowser.exe", exePaths: [join(PF86_DIR, "Tencent\\QQBrowser\\QQBrowser.exe"), join(PF_DIR, "Tencent\\QQBrowser\\QQBrowser.exe"), join(LA_DIR, "Tencent\\QQBrowser\\QQBrowser.exe")], userDataDir: null },
+  { id: "qq", exeName: "QQBrowser.exe", exePaths: [join(PF86_DIR, "Tencent\\QQBrowser\\QQBrowser.exe"), join(PF_DIR, "Tencent\\QQBrowser\\QQBrowser.exe"), join(LA_DIR, "Tencent\\QQBrowser\\QQBrowser.exe"), "D:\\Tencent\\QQBrowser\\QQBrowser.exe"], userDataDir: null },
 ];
 const BROWSER_ORDER = BROWSERS.map((b) => b.id);
 const BROWSER_BY_ID = Object.fromEntries(BROWSERS.map((b) => [b.id, b]));

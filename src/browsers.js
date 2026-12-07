@@ -62,7 +62,7 @@ export const BROWSERS = [
   },
   {
     id: "qq", name: "QQ浏览器", exeName: "QQBrowser.exe",
-    exePaths: [join(PF86, "Tencent\\QQBrowser\\QQBrowser.exe"), join(PF, "Tencent\\QQBrowser\\QQBrowser.exe"), join(LA, "Tencent\\QQBrowser\\QQBrowser.exe")],
+    exePaths: [join(PF86, "Tencent\\QQBrowser\\QQBrowser.exe"), join(PF, "Tencent\\QQBrowser\\QQBrowser.exe"), join(LA, "Tencent\\QQBrowser\\QQBrowser.exe"), "D:\\Tencent\\QQBrowser\\QQBrowser.exe", join("D:\\Program Files (x86)", "Tencent\\QQBrowser\\QQBrowser.exe")],
     userDataDir: null,
   },
 ];
