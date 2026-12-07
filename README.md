@@ -4,7 +4,7 @@
 
 仓库地址：https://github.com/a1417091141/dsh-mcp-anywhere
 
-![演示 / Demo](docs/images/demo.gif)
+![演示 / Demo](docs/images/tools-demo.gif)
 
 **English** — Turn a Windows PC into a network MCP server for DeepSeek Harness (DSH): files, shell, full desktop control, real browser automation and DSH task delegation behind a bearer token — 57 tools, managed from a built-in panel with connection history, per-tool toggles, a high-risk approval policy, security logs and one-click self-update. Works with any MCP client, not just DSH. Full English documentation: [docs/DETAIL.en.md](docs/DETAIL.en.md). A live, captured tool-usage walkthrough is in [docs/DEMO.md](docs/DEMO.md).
 
