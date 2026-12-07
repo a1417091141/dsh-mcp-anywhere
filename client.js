@@ -192,8 +192,15 @@ window.__ModuleLoader__.load({
         publicHost: status.settings.publicHost || '',
         dir: status.settings.dir,
         autostart: Boolean(status.settings.autostart),
+        browserExe: status.settings.browserExe || 'auto',
+        browserHeadless: Boolean(status.settings.browserHeadless),
+        browserFresh: Boolean(status.settings.browserFresh),
+        browserDailyProfile: Boolean(status.settings.browserDailyProfile),
       };
       const setDraft = setEdited;
+      const detectedBrowsers = status.browsers || [{ id: 'edge', name: 'Microsoft Edge' }, { id: 'chrome', name: 'Google Chrome' }];
+      const browserOpts = [h('option', { value: 'auto' }, '自动（按顺序找可用的）')].concat(detectedBrowsers.map((b) => h('option', { value: b.id }, b.name)));
+      if (draft.browserExe !== 'auto' && !detectedBrowsers.some((b) => b.id === draft.browserExe)) browserOpts.push(h('option', { value: draft.browserExe }, draft.browserExe + '（未检测到）'));
       const running = Boolean(status.running);
       const endpoints = status.endpoints;
       const conn = status.connections || null;
@@ -221,7 +228,7 @@ window.__ModuleLoader__.load({
       const secList = (conn && conn.authFails) || [];
       const fmtBytes = (n) => (n == null ? '' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB');
       const fmtDay = (iso) => { try { return new Date(iso).toLocaleString(); } catch { return ''; } };
-      const TOOL_ZH = { sys_info: '系统信息', list_dir: '列出目录', read_text: '读取文件', write_text: '写入文件', stat_path: '查看路径信息', search_text: '搜索文本', move_path: '移动或重命名', copy_path: '复制文件', delete_path: '删除文件', shell: '执行命令', dsh_run: '运行 DSH 任务', dsh_sessions: 'DSH 会话列表', screen_info: '屏幕信息', screenshot: '截屏', mouse_move: '移动鼠标', mouse_click: '点击鼠标', mouse_drag: '拖动鼠标', mouse_scroll: '滚动鼠标', type_text: '输入文字', key_press: '按键', list_windows: '窗口列表', focus_window: '聚焦窗口', open_app: '打开应用', list_processes: '进程列表', kill_process: '结束进程', clipboard_get: '读取剪贴板', clipboard_set: '写入剪贴板', screenshot_window: '窗口截图', find_on_screen: '屏幕找字', window_control: '窗口管理', notify: '弹窗提醒', wait: '等待', find_files: '按名找文件', file_hash: '文件哈希', zip_compress: '压缩', zip_extract: '解压', ui_tree: '界面结构树', browser_launch: '启动浏览器', browser_pages: '浏览器页面', browser_navigate: '页面导航', browser_read: '读取页面', browser_click: '点击元素', browser_fill: '填写表单', browser_keys: '页面按键', browser_eval: '页面执行脚本', browser_screenshot: '页面截图', browser_wait: '等待页面', browser_upload: '上传文件', browser_downloads: '下载管理', gateway_tools: '展开工具入口' };
+      const TOOL_ZH = { sys_info: '系统信息', list_dir: '列出目录', read_text: '读取文件', write_text: '写入文件', stat_path: '查看路径信息', search_text: '搜索文本', move_path: '移动或重命名', copy_path: '复制文件', delete_path: '删除文件', shell: '执行命令', dsh_run: '运行 DSH 任务', dsh_sessions: 'DSH 会话列表', screen_info: '屏幕信息', screenshot: '截屏', mouse_move: '移动鼠标', mouse_click: '点击鼠标', mouse_drag: '拖动鼠标', mouse_scroll: '滚动鼠标', type_text: '输入文字', key_press: '按键', list_windows: '窗口列表', focus_window: '聚焦窗口', open_app: '打开应用', list_processes: '进程列表', kill_process: '结束进程', clipboard_get: '读取剪贴板', clipboard_set: '写入剪贴板', screenshot_window: '窗口截图', find_on_screen: '屏幕找字', window_control: '窗口管理', notify: '弹窗提醒', wait: '等待', find_files: '按名找文件', file_hash: '文件哈希', zip_compress: '压缩', zip_extract: '解压', ui_tree: '界面结构树', browser_launch: '启动浏览器', browser_pages: '浏览器页面', browser_navigate: '页面导航', browser_read: '读取页面', browser_click: '点击元素', browser_fill: '填写表单', browser_keys: '页面按键', browser_eval: '页面执行脚本', browser_screenshot: '页面截图', browser_wait: '等待页面', browser_upload: '上传文件', browser_downloads: '下载管理', find_color: '屏幕找色', find_image: '屏幕找图', gateway_tools: '展开工具入口' };
       const maskToken = (t) => (!t || t.length <= 12 ? t : t.slice(0, 6) + '*'.repeat(t.length - 10) + t.slice(-4));
       const fmtTime = (iso) => { try { return new Date(iso).toLocaleTimeString(); } catch { return ''; } };
       const fmtDur = (sec) => { if (sec == null) return ''; const hh = Math.floor(sec / 3600); const mm = Math.floor((sec % 3600) / 60); const ss = Math.floor(sec % 60); return hh ? hh + '小时' + mm + '分' : mm ? mm + '分' + ss + '秒' : ss + '秒'; };
@@ -296,13 +303,31 @@ window.__ModuleLoader__.load({
             h('span', { style: { ...css.label, minWidth: 96 } }, '开机自启'),
             h('input', { type: 'checkbox', checked: draft.autostart, onChange: (e) => setDraft({ ...draft, autostart: e.target.checked }) }),
           ),
+          h('div', { style: css.label }, '浏览器设置'),
+          h('div', { style: css.field },
+            h('span', { style: { ...css.label, minWidth: 96 } }, '默认浏览器'),
+            h('select', { value: draft.browserExe, onChange: (e) => setDraft({ ...draft, browserExe: e.target.value }), style: { flex: 1, padding: '4px 6px' } }, ...browserOpts),
+          ),
+          h('div', { style: css.field },
+            h('span', { style: { ...css.label, minWidth: 96 } }, '无头模式'),
+            h('input', { type: 'checkbox', checked: draft.browserHeadless, onChange: (e) => setDraft({ ...draft, browserHeadless: e.target.checked }) }),
+          ),
+          h('div', { style: css.field },
+            h('span', { style: { ...css.label, minWidth: 96 } }, '每次新开浏览器'),
+            h('input', { type: 'checkbox', checked: draft.browserFresh, onChange: (e) => setDraft({ ...draft, browserFresh: e.target.checked }) }),
+          ),
+          h('div', { style: css.field },
+            h('span', { style: { ...css.label, minWidth: 96 } }, '用日常配置副本'),
+            h('input', { type: 'checkbox', checked: draft.browserDailyProfile, onChange: (e) => setDraft({ ...draft, browserDailyProfile: e.target.checked }) }),
+          ),
+          h('div', { style: css.hint }, '默认浏览器会自动列出这台电脑已安装的浏览器。无头模式下浏览器不显示窗口；每次新开会先关掉已在运行的受控浏览器；日常配置副本会复制你日常浏览器的配置（含登录态）供受控浏览器使用，复制时需日常浏览器完全关闭，之后副本独立保存。'),
           h('div', { style: css.row },
             h('button', { style: css.button(true, false), disabled: busy, onClick: () => run('保存设置', () => post('/settings', {
               port: Number(draft.port), host: draft.host, timeoutMs: Number(draft.timeoutMs),
-              maxBytes: Number(draft.maxBytes), publicHost: draft.publicHost, dir: draft.dir, autostart: draft.autostart,
+              maxBytes: Number(draft.maxBytes), publicHost: draft.publicHost, dir: draft.dir, autostart: draft.autostart, browserExe: draft.browserExe, browserHeadless: draft.browserHeadless, browserFresh: draft.browserFresh, browserDailyProfile: draft.browserDailyProfile,
             })).then(() => setEdited(null)) }, '保存设置'),
           ),
-          h('div', { style: css.hint }, '修改端口或监听地址后需重启网关才会生效。'),
+          h('div', { style: css.hint }, '修改端口、监听地址或浏览器设置后需重启网关才会生效；浏览器设置在下一次启动受控浏览器时应用。'),
         ),
 
         h('div', { style: css.divider }),

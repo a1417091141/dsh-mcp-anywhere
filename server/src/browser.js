@@ -12,14 +12,32 @@ import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
+import { runProcess } from "./exec.js";
 
-const CANDIDATE_EXES = [
-  process.env.DSH_BROWSER_EXE,
-  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-  "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-].filter(Boolean);
+const PF_DIR = process.env.ProgramFiles || "C:\\Program Files";
+const PF86_DIR = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
+const LA_DIR = process.env.LOCALAPPDATA || "";
+const RA_DIR = process.env.APPDATA || "";
+
+// Chromium-family browsers this gateway can drive over CDP, in preference
+// order. exePaths are probed in order; userDataDir powers the daily-profile
+// clone (null when the layout is not the standard Chromium one). Mirrors
+// src/browsers.js on the plugin side; keep the two in step.
+const BROWSERS = [
+  { id: "edge", exeName: "msedge.exe", exePaths: [join(PF86_DIR, "Microsoft\\Edge\\Application\\msedge.exe"), join(PF_DIR, "Microsoft\\Edge\\Application\\msedge.exe"), join(LA_DIR, "Microsoft\\Edge\\Application\\msedge.exe")], userDataDir: join(LA_DIR, "Microsoft\\Edge\\User Data") },
+  { id: "chrome", exeName: "chrome.exe", exePaths: [join(PF_DIR, "Google\\Chrome\\Application\\chrome.exe"), join(PF86_DIR, "Google\\Chrome\\Application\\chrome.exe"), join(LA_DIR, "Google\\Chrome\\Application\\chrome.exe")], userDataDir: join(LA_DIR, "Google\\Chrome\\User Data") },
+  { id: "brave", exeName: "brave.exe", exePaths: [join(PF_DIR, "BraveSoftware\\Brave-Browser\\Application\\brave.exe"), join(PF86_DIR, "BraveSoftware\\Brave-Browser\\Application\\brave.exe"), join(LA_DIR, "BraveSoftware\\Brave-Browser\\Application\\brave.exe")], userDataDir: join(LA_DIR, "BraveSoftware\\Brave-Browser\\User Data") },
+  { id: "vivaldi", exeName: "vivaldi.exe", exePaths: [join(LA_DIR, "Vivaldi\\Application\\vivaldi.exe"), join(PF_DIR, "Vivaldi\\Application\\vivaldi.exe"), join(PF86_DIR, "Vivaldi\\Application\\vivaldi.exe")], userDataDir: join(LA_DIR, "Vivaldi\\User Data") },
+  { id: "opera", exeName: "opera.exe", exePaths: [join(LA_DIR, "Programs\\Opera\\opera.exe"), join(PF_DIR, "Opera\\opera.exe"), join(PF86_DIR, "Opera\\opera.exe")], userDataDir: join(RA_DIR, "Opera Software\\Opera Stable") },
+  { id: "opera-gx", exeName: "opera.exe", exePaths: [join(LA_DIR, "Programs\\Opera GX\\opera.exe"), join(PF_DIR, "Opera GX\\opera.exe")], userDataDir: join(RA_DIR, "Opera Software\\Opera GX Stable") },
+  { id: "chrome-beta", exeName: "chrome.exe", exePaths: [join(PF_DIR, "Google\\Chrome Beta\\Application\\chrome.exe"), join(PF86_DIR, "Google\\Chrome Beta\\Application\\chrome.exe"), join(LA_DIR, "Google\\Chrome Beta\\Application\\chrome.exe")], userDataDir: join(LA_DIR, "Google\\Chrome Beta\\User Data") },
+  { id: "chrome-canary", exeName: "chrome.exe", exePaths: [join(LA_DIR, "Google\\Chrome SxS\\Application\\chrome.exe"), join(PF_DIR, "Google\\Chrome SxS\\Application\\chrome.exe")], userDataDir: join(LA_DIR, "Google\\Chrome SxS\\User Data") },
+  { id: "360x", exeName: "360ChromeX.exe", exePaths: [join(LA_DIR, "360ChromeX\\Chrome\\Application\\360ChromeX.exe"), join(PF86_DIR, "360\\360ChromeX\\Chrome\\Application\\360ChromeX.exe")], userDataDir: null },
+  { id: "360", exeName: "360chrome.exe", exePaths: [join(LA_DIR, "360Chrome\\Chrome\\Application\\360chrome.exe"), join(PF86_DIR, "360\\360Chrome\\Chrome\\Application\\360chrome.exe")], userDataDir: null },
+  { id: "qq", exeName: "QQBrowser.exe", exePaths: [join(PF86_DIR, "Tencent\\QQBrowser\\QQBrowser.exe"), join(PF_DIR, "Tencent\\QQBrowser\\QQBrowser.exe"), join(LA_DIR, "Tencent\\QQBrowser\\QQBrowser.exe")], userDataDir: null },
+];
+const BROWSER_ORDER = BROWSERS.map((b) => b.id);
+const BROWSER_BY_ID = Object.fromEntries(BROWSERS.map((b) => [b.id, b]));
 
 const PORTS = [19333, 19334, 19335, 19336, 19337];
 
@@ -97,9 +115,66 @@ class Cdp {
   }
 }
 
-function findExe() {
-  for (const p of CANDIDATE_EXES) if (existsSync(p)) return p;
+function browserSettings(config) {
+  const b = (config && config.browser) || {};
+  return {
+    exe: typeof b.exe === "string" && b.exe ? b.exe : "auto",
+    headless: !!b.headless,
+    fresh: !!b.fresh,
+    dailyProfile: !!b.dailyProfile,
+  };
+}
+
+function findExe(kind) {
+  if (process.env.DSH_BROWSER_EXE && existsSync(process.env.DSH_BROWSER_EXE)) {
+    return { path: process.env.DSH_BROWSER_EXE, kind: "custom" };
+  }
+  const kinds = kind && kind !== "auto" && BROWSER_BY_ID[kind] ? [kind] : BROWSER_ORDER;
+  for (const k of kinds) {
+    for (const p of BROWSER_BY_ID[k].exePaths) if (p && existsSync(p)) return { path: p, kind: k };
+  }
   return null;
+}
+
+// Is the user's everyday browser (not our controlled instance) running?
+// Main processes of controlled instances always carry --remote-debugging-port.
+async function dailyBrowserRunning(kind) {
+  const entry = BROWSER_BY_ID[kind];
+  const exeName = entry ? entry.exeName : "msedge.exe";
+  const script = "(Get-CimInstance Win32_Process -Filter \"Name='" + exeName + "'\" -ErrorAction SilentlyContinue).CommandLine | Out-String";
+  const r = await runProcess("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], { timeoutMs: 20000, maxBytes: 200000 });
+  const mains = (r.stdout || "").split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.includes("--type="));
+  return mains.some((l) => !l.includes("--remote-debugging-port"));
+}
+
+// Copy the daily browser profile (minus caches and lock files) so the
+// controlled browser can start from it: cookies stay decryptable because the
+// copy includes Local State and runs as the same Windows user.
+async function refreshClone(kind, dest) {
+  const entry = BROWSER_BY_ID[kind];
+  const srcDir = entry && entry.userDataDir;
+  if (!srcDir) throw new Error("该浏览器没有标准的 Chromium 配置目录，无法克隆日常配置: " + kind);
+  if (!existsSync(srcDir)) throw new Error("daily browser profile not found for " + kind + ": " + srcDir);
+  mkdirSync(dest, { recursive: true });
+  const args = [srcDir, dest, "/E", "/NFL", "/NDL", "/NJH", "/NJS", "/R:1", "/W:1",
+    "/XD", "Cache", "Code Cache", "GPUCache", "DawnCache", "GrShaderCache", "ShaderCache", "blob_storage", "Service Worker",
+    "/XF", "lockfile", "SingletonLock", "SingletonCookie", "SingletonSocket", "*.tmp"];
+  const r = await runProcess("robocopy.exe", args, { timeoutMs: 300000, maxBytes: 20000 });
+  if (r.exitCode !== null && r.exitCode > 7) {
+    throw new Error("profile clone failed (robocopy " + r.exitCode + "): " + (r.stderr || "").slice(0, 200));
+  }
+}
+
+async function closeBrowser() {
+  if (state.conn) {
+    try { await state.conn.send("Browser.close", {}, undefined, 5000); } catch { /* already gone */ }
+  }
+  state.conn = null;
+  state.proc = null;
+  state.pages.clear();
+  state.current = null;
+  state.elements = [];
+  await new Promise((r) => setTimeout(r, 600));
 }
 
 async function portFree(port) {
@@ -189,7 +264,27 @@ async function connectTo(port) {
   return version;
 }
 
-async function ensureBrowser(config) {
+async function ensureBrowser(config, { allowFresh = false } = {}) {
+  const bs = browserSettings(config);
+  state.settings = bs;
+  // Fresh mode restarts the browser on browser_launch only. Other tools
+  // must reuse the running browser, or every call would wipe the page.
+  if (bs.fresh && allowFresh) {
+    // "New browser every time": close whatever controlled browser exists,
+    // including an orphan from a previous gateway run, then start clean.
+    await closeBrowser();
+    for (const port of PORTS) {
+      const v = await fetchJson(`http://127.0.0.1:${port}/json/version`, 1000);
+      if (v && v.webSocketDebuggerUrl) {
+        try {
+          const c = new Cdp(v.webSocketDebuggerUrl);
+          await c.connect();
+          await c.send("Browser.close", {}, undefined, 4000);
+        } catch { /* not ours or already gone */ }
+      }
+    }
+    await new Promise((r) => setTimeout(r, 800));
+  }
   if (state.conn && state.proc && state.proc.exitCode === null) {
     await refreshPages().catch(() => {});
     return state;
@@ -198,20 +293,47 @@ async function ensureBrowser(config) {
     // Reattached connection from a previous gateway run; trust it while it answers.
     try { await refreshPages(); return state; } catch { state.conn = null; }
   }
-  state.profileDir = join(config.stateDir, "browser-profile");
   state.downloadsDir = join(config.stateDir, "browser-downloads");
-  mkdirSync(state.profileDir, { recursive: true });
   mkdirSync(state.downloadsDir, { recursive: true });
-  // Reattach to a still-running controlled browser (e.g. the gateway restarted).
-  for (const port of PORTS) {
-    const v = await fetchJson(`http://127.0.0.1:${port}/json/version`, 1200);
-    if (v && v.webSocketDebuggerUrl) {
-      try { await connectTo(port); state.exe = state.exe || findExe(); return state; } catch { /* keep looking */ }
+  if (!(bs.fresh && allowFresh)) {
+    // Reattach to a still-running controlled browser (e.g. the gateway restarted).
+    for (const port of PORTS) {
+      const v = await fetchJson(`http://127.0.0.1:${port}/json/version`, 1200);
+      if (v && v.webSocketDebuggerUrl) {
+        try {
+          await connectTo(port);
+          if (!state.exe) {
+            const f = findExe(bs.exe);
+            if (f) { state.exe = f.path; state.browserKind = f.kind; }
+          }
+          return state;
+        } catch { /* keep looking */ }
+      }
     }
   }
-  const exe = findExe();
-  if (!exe) throw new Error("Neither Microsoft Edge nor Google Chrome was found on this PC");
-  state.exe = exe;
+  const found = findExe(bs.exe);
+  if (!found) throw new Error("No supported Chromium browser was found on this PC");
+  state.exe = found.path;
+  state.browserKind = found.kind;
+  // Profile: the gateway's own persistent profile, or a clone of the daily one.
+  state.profileKind = "gateway";
+  state.cloneNote = null;
+  state.profileDir = join(config.stateDir, "browser-profile");
+  if (bs.dailyProfile) {
+    const kind = found.kind === "custom" ? "edge" : found.kind;
+    const dest = join(config.stateDir, "browser-profile-daily-" + kind);
+    if (!(await dailyBrowserRunning(kind))) {
+      await refreshClone(kind, dest);
+      state.cloneNote = "refreshed from the daily browser profile";
+    } else if (existsSync(join(dest, "Local State"))) {
+      state.cloneNote = "daily browser is running; using the last clone";
+    } else {
+      throw new Error("你的日常浏览器正在运行，且还没有克隆过配置。请先完全关闭日常浏览器，再调用一次 browser_launch 生成克隆。");
+    }
+    state.profileDir = dest;
+    state.profileKind = "daily-clone";
+  }
+  mkdirSync(state.profileDir, { recursive: true });
   let port = 0;
   for (const p of PORTS) if (await portFree(p)) { port = p; break; }
   if (!port) throw new Error("no free debugging port in " + PORTS.join(", "));
@@ -221,10 +343,10 @@ async function ensureBrowser(config) {
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-session-crashed-bubble",
-    "--start-maximized",
+    ...(bs.headless ? ["--headless=new", "--window-size=1920,1080"] : ["--start-maximized"]),
     "about:blank",
   ];
-  state.proc = spawn(exe, args, { detached: true, stdio: "ignore" });
+  state.proc = spawn(found.path, args, { detached: true, stdio: "ignore" });
   state.proc.unref();
   const deadline = Date.now() + 20000;
   let lastErr = null;
@@ -287,7 +409,11 @@ const READ_JS = `(() => {
     if (r.width === 0 || r.height === 0) continue;
     const st = getComputedStyle(el);
     if (st.visibility === 'hidden' || st.display === 'none' || st.opacity === '0') continue;
-    const name = (el.getAttribute('aria-label') || el.innerText || el.value || el.placeholder || el.getAttribute('title') || '').trim().replace(/\\s+/g, ' ').slice(0, 90);
+    let name = el.getAttribute('aria-label') || '';
+    if (!name) { const lb = el.getAttribute('aria-labelledby'); if (lb) name = lb.split(/\\s+/).map((i) => { const n = document.getElementById(i); return n ? n.innerText : ''; }).join(' '); }
+    if (!name && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA')) { const lab = (el.id && document.querySelector('label[for="' + el.id + '"]')) || el.closest('label'); if (lab) name = lab.innerText; }
+    if (!name) name = el.innerText || el.value || el.placeholder || el.getAttribute('title') || '';
+    name = name.trim().replace(/\\s+/g, ' ').slice(0, 90);
     out.push({
       tag: el.tagName.toLowerCase(),
       type: el.getAttribute('type') || '',
@@ -377,7 +503,7 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
       inputSchema: { url: z.string().optional().describe("Optional URL to open after launch") },
     },
     wrap(async ({ url }) => {
-      await ensureBrowser(config);
+      await ensureBrowser(config, { allowFresh: true });
       const pages = await refreshPages();
       if (url) {
         const page = currentPage();
@@ -389,6 +515,13 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
       const cur = state.pages.get(state.current);
       return text({
         running: true,
+        mode: {
+          browser: state.browserKind || null,
+          headless: !!(state.settings && state.settings.headless),
+          fresh: !!(state.settings && state.settings.fresh),
+          profile: state.profileKind || "gateway",
+          clone: state.cloneNote || undefined,
+        },
         browser: state.exe,
         port: state.port,
         profileDir: state.profileDir,

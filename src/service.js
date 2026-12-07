@@ -1,6 +1,7 @@
 import { clearPersistedLog, getStatus, readToken, startGateway, stopGateway, writeToken } from "../src/gateway.js";
 import { applyUpdate as applyUpdateNow, checkUpdate as checkUpdateNow, updateInfo } from "../src/update.js";
 import { loadSettings, saveSettings } from "../src/settings.js";
+import { detectBrowsers } from "../src/browsers.js";
 import { endpointsFor } from "../src/endpoints.js";
 
 /**
@@ -63,6 +64,7 @@ export class GatewayControl {
       settings,
       endpoints,
       connections,
+      browsers: detectBrowsers(),
       update: updateInfo(),
       tokenSet: Boolean(readToken()),
       tokenPreview: readToken() ? readToken().slice(0, 4) + "…" + readToken().slice(-4) : null,
@@ -73,7 +75,7 @@ export class GatewayControl {
   applyUpdate() { return applyUpdateNow(); }
   start() {
     const settings = this.settings();
-    return startGateway({ dir: settings.dir, port: settings.port, host: settings.host, timeoutMs: settings.timeoutMs, maxBytes: settings.maxBytes });
+    return startGateway({ dir: settings.dir, port: settings.port, host: settings.host, timeoutMs: settings.timeoutMs, maxBytes: settings.maxBytes, browserExe: settings.browserExe, browserHeadless: settings.browserHeadless, browserFresh: settings.browserFresh, browserDailyProfile: settings.browserDailyProfile });
   }
 
   stop() {
@@ -184,6 +186,6 @@ export class GatewayControl {
   async restart() {
     const settings = this.settings();
     await stopGateway(settings.port);
-    return startGateway({ dir: settings.dir, port: settings.port, host: settings.host, timeoutMs: settings.timeoutMs, maxBytes: settings.maxBytes });
+    return startGateway({ dir: settings.dir, port: settings.port, host: settings.host, timeoutMs: settings.timeoutMs, maxBytes: settings.maxBytes, browserExe: settings.browserExe, browserHeadless: settings.browserHeadless, browserFresh: settings.browserFresh, browserDailyProfile: settings.browserDailyProfile });
   }
 }

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { runProcess } from "./exec.js";
+import { spawn } from "node:child_process";
 
 const PS_ARGS = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"];
 const PS_ARGS_STA = ["-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-Command"];
@@ -64,12 +65,109 @@ public static class Desk {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
   public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
   public static string Rect(long handle) { IntPtr h = new IntPtr(handle); RECT r; if (!GetWindowRect(h, out r)) return ""; return r.Left + "," + r.Top + "," + (r.Right - r.Left) + "," + (r.Bottom - r.Top); }
+
+  public static void Glide(int tx, int ty, int ms) {
+    POINT p; GetCursorPos(out p);
+    int steps = Math.Max(4, ms / 16);
+    for (int i = 1; i <= steps; i++) {
+      int x = p.X + (int)((tx - p.X) * (double)i / steps);
+      int y = p.Y + (int)((ty - p.Y) * (double)i / steps);
+      SetCursorPos(x, y);
+      System.Threading.Thread.Sleep(Math.Max(1, ms / steps));
+    }
+    SetCursorPos(tx, ty);
+  }
+  static byte[] GrayOf(System.Drawing.Bitmap bmp) {
+    int w = bmp.Width, h = bmp.Height;
+    var rect = new System.Drawing.Rectangle(0, 0, w, h);
+    var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+    int stride = data.Stride;
+    var buf = new byte[stride * h];
+    System.Runtime.InteropServices.Marshal.Copy(data.Scan0, buf, 0, buf.Length);
+    bmp.UnlockBits(data);
+    var g = new byte[w * h];
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+      int i = y * stride + x * 4;
+      g[y * w + x] = (byte)(buf[i + 2] * 0.299 + buf[i + 1] * 0.587 + buf[i] * 0.114);
+    }
+    return g;
+  }
+  public static string FindColor(string path, int tr, int tg, int tb, int tol, int maxResults) {
+    using (var fs = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read))
+    using (var bmp = new System.Drawing.Bitmap(fs)) {
+      int w = bmp.Width, h = bmp.Height;
+      var rect = new System.Drawing.Rectangle(0, 0, w, h);
+      var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+      int stride = data.Stride;
+      var buf = new byte[stride * h];
+      System.Runtime.InteropServices.Marshal.Copy(data.Scan0, buf, 0, buf.Length);
+      bmp.UnlockBits(data);
+      var hits = new System.Collections.Generic.List<string>();
+      long total = 0;
+      for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        int i = y * stride + x * 4;
+        if (Math.Abs(buf[i + 2] - tr) <= tol && Math.Abs(buf[i + 1] - tg) <= tol && Math.Abs(buf[i] - tb) <= tol) {
+          total++;
+          if (hits.Count < maxResults) hits.Add(x + "," + y);
+        }
+      }
+      return string.Join(";", hits) + "|" + total;
+    }
+  }
+  public static string FindImage(string hayPath, string tplPath, double threshold, int maxResults) {
+    using (var fs1 = new System.IO.FileStream(hayPath, System.IO.FileMode.Open, System.IO.FileAccess.Read))
+    using (var fs2 = new System.IO.FileStream(tplPath, System.IO.FileMode.Open, System.IO.FileAccess.Read))
+    using (var hay = new System.Drawing.Bitmap(fs1))
+    using (var tpl = new System.Drawing.Bitmap(fs2)) {
+      int hw = hay.Width, hh = hay.Height, tw = tpl.Width, th = tpl.Height;
+      if (tw > hw || th > hh) return "|0";
+      var hg = GrayOf(hay); var tg = GrayOf(tpl);
+      int sample = Math.Max(1, Math.Min(tw, th) / 24);
+      int ds = 3;
+      var cand = new System.Collections.Generic.List<double[]>();
+      for (int cy = 0; cy * ds + th < hh; cy++) {
+        for (int cx = 0; cx * ds + tw < hw; cx++) {
+          long diff = 0; int n = 0;
+          for (int ty = 0; ty < th; ty += sample * ds) for (int tx = 0; tx < tw; tx += sample * ds) {
+            diff += Math.Abs(hg[(cy * ds + ty) * hw + (cx * ds + tx)] - tg[ty * tw + tx]); n++;
+          }
+          double sim = 1.0 - (diff / (double)(n * 255));
+          if (sim > threshold - 0.08) cand.Add(new double[] { sim, cx * ds, cy * ds });
+        }
+      }
+      cand.Sort((a, b) => b[0].CompareTo(a[0]));
+      var hits = new System.Collections.Generic.List<string>();
+      var used = new System.Collections.Generic.List<int[]>();
+      foreach (var c in cand) {
+        if (hits.Count >= maxResults) break;
+        int bx = (int)c[1], by = (int)c[2];
+        double best = -1; int bestX = bx, bestY = by;
+        for (int oy = -ds; oy <= ds; oy++) for (int ox = -ds; ox <= ds; ox++) {
+          int x0 = bx + ox, y0 = by + oy;
+          if (x0 < 0 || y0 < 0 || x0 + tw > hw || y0 + th > hh) continue;
+          long diff = 0; int n = 0;
+          for (int ty = 0; ty < th; ty += sample) for (int tx = 0; tx < tw; tx += sample) {
+            diff += Math.Abs(hg[(y0 + ty) * hw + (x0 + tx)] - tg[ty * tw + tx]); n++;
+          }
+          double sim = 1.0 - (diff / (double)(n * 255));
+          if (sim > best) { best = sim; bestX = x0; bestY = y0; }
+        }
+        if (best < threshold) continue;
+        bool dup = false;
+        foreach (var u in used) if (Math.Abs(u[0] - bestX) < tw / 2 && Math.Abs(u[1] - bestY) < th / 2) { dup = true; break; }
+        if (dup) continue;
+        used.Add(new int[] { bestX, bestY });
+        hits.Add(bestX + "," + bestY + "," + Math.Round(best, 3));
+      }
+      return string.Join(";", hits) + "|" + hits.Count;
+    }
+  }
 }
 `;
 
 const CS_PRELUDE = [
   "$ErrorActionPreference = 'Stop'",
-  "Add-Type -TypeDefinition ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:DSK_CS))) -Language CSharp",
+  "Add-Type -TypeDefinition ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:DSK_CS))) -Language CSharp -ReferencedAssemblies System.Drawing",
 ].join("\n");
 
 const KEYMAP_PS = `
@@ -87,7 +185,126 @@ foreach ($p in ($env:DSK_KEYS -split '\\+')) {
 [Desk]::Keys([uint16[]]$vks, [bool[]]$ext)
 `;
 
+
+// ---- Persistent PowerShell helper --------------------------------------
+// Every desktop call used to spawn a fresh powershell.exe and recompile the
+// Desk C# type inside it, roughly a second of overhead per call. Instead a
+// single long-lived STA helper compiles the type once and executes the same
+// scripts, spoken to over base64 JSON lines on stdin/stdout. Any helper-level
+// failure falls back to the one-shot spawn (runPsOnce), so the helper can
+// only make calls faster, never break them. The one exception is a timeout:
+// the script may have partially run, so it is reported, never retried.
+const CS_ADDTYPE_LINE = "Add-Type -TypeDefinition ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:DSK_CS))) -Language CSharp -ReferencedAssemblies System.Drawing";
+
+const HELPER_BOOT = `
+$ErrorActionPreference = 'Continue'
+try { Add-Type -TypeDefinition ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:DSK_CS))) -Language CSharp -ReferencedAssemblies System.Drawing } catch {}
+$script:seenEnv = @{}
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($null -eq $line) { break }
+  if ($line.Length -eq 0) { continue }
+  $id = 0; $ok = $true; $outText = ''
+  try {
+    $req = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line)) | ConvertFrom-Json
+    $id = $req.id
+    foreach ($k in @($script:seenEnv.Keys)) {
+      if (-not $req.env.PSObject.Properties[$k]) { [Environment]::SetEnvironmentVariable($k, $null, 'Process'); $script:seenEnv.Remove($k) }
+    }
+    foreach ($p in $req.env.PSObject.Properties) { [Environment]::SetEnvironmentVariable($p.Name, [string]$p.Value, 'Process'); $script:seenEnv[$p.Name] = $true }
+    $scriptText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($req.script64))
+    $sb = [ScriptBlock]::Create($scriptText)
+    $prev = $ErrorActionPreference
+    try { $outText = (& $sb 2>&1 | Out-String) } catch { $ok = $false; $outText = $_.Exception.Message }
+    $ErrorActionPreference = $prev
+  } catch { $ok = $false; $outText = $_.Exception.Message }
+  $resp = @{ id = $id; ok = $ok; out = $outText } | ConvertTo-Json -Compress
+  [Console]::Out.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($resp)))
+  [Console]::Out.Flush()
+}
+`;
+
+let psHelper = null;
+
+function helperSpawn(config) {
+  const proc = spawn("powershell.exe", [...PS_ARGS_STA, HELPER_BOOT], {
+    cwd: config.root,
+    env: { ...process.env, ...csEnv() },
+    windowsHide: true,
+  });
+  const h = { proc, seq: 0, pending: new Map(), buf: "" };
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("data", (chunk) => {
+    h.buf += chunk;
+    let idx;
+    while ((idx = h.buf.indexOf("\n")) >= 0) {
+      const line = h.buf.slice(0, idx).trim();
+      h.buf = h.buf.slice(idx + 1);
+      if (!line) continue;
+      try {
+        const msg = JSON.parse(Buffer.from(line, "base64").toString("utf8"));
+        const entry = h.pending.get(msg.id);
+        if (entry) {
+          h.pending.delete(msg.id);
+          clearTimeout(entry.timer);
+          if (msg.ok) entry.resolve((msg.out || "").trim());
+          else entry.reject(new Error("powershell failed: " + (msg.out || "").slice(0, 600)));
+        }
+      } catch { /* keep going */ }
+    }
+  });
+  const onDead = () => {
+    for (const entry of h.pending.values()) {
+      clearTimeout(entry.timer);
+      entry.reject(new Error("powershell helper exited"));
+    }
+    h.pending.clear();
+    if (psHelper === h) psHelper = null;
+  };
+  proc.on("exit", onDead);
+  proc.on("error", onDead);
+  psHelper = h;
+  return h;
+}
+
+function runPsHelper(config, script, env, timeoutMs) {
+  const h = psHelper && psHelper.proc.exitCode === null && !psHelper.proc.killed ? psHelper : helperSpawn(config);
+  const id = ++h.seq;
+  const payload = Buffer.from(JSON.stringify({
+    id,
+    script64: Buffer.from(script, "utf8").toString("base64"),
+    env,
+  }), "utf8").toString("base64");
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      h.pending.delete(id);
+      try { h.proc.kill("SIGKILL"); } catch { /* gone */ }
+      if (psHelper === h) psHelper = null;
+      reject(new Error("powershell timed out after " + timeoutMs + "ms"));
+    }, timeoutMs);
+    h.pending.set(id, { resolve, reject, timer });
+    h.proc.stdin.write(payload + "\n", (err) => {
+      if (err) {
+        h.pending.delete(id);
+        clearTimeout(timer);
+        reject(err);
+      }
+    });
+  });
+}
+
 async function runPs(config, script, env = {}, { sta = false, timeoutMs = 60000 } = {}) {
+  if (process.platform !== "win32") throw new Error("desktop tools require Windows");
+  const stripped = script.split(CS_ADDTYPE_LINE).join("");
+  try {
+    return await runPsHelper(config, stripped, env, timeoutMs);
+  } catch (e) {
+    if (/timed out/.test(e.message || "")) throw e;
+    return runPsOnce(config, script, env, { sta, timeoutMs });
+  }
+}
+
+async function runPsOnce(config, script, env = {}, { sta = false, timeoutMs = 60000 } = {}) {
   if (process.platform !== "win32") throw new Error("desktop tools require Windows");
   const r = await runProcess("powershell.exe", [...(sta ? PS_ARGS_STA : PS_ARGS), script], {
     cwd: config.root,
@@ -195,16 +412,16 @@ Write-Output ($info | ConvertTo-Json -Compress)
     "mouse_move",
     {
       title: "Move the mouse",
-      description: "Move the cursor to virtual-screen coordinates.",
-      inputSchema: { x: z.number().int(), y: z.number().int() },
+      description: "Move the cursor to virtual-screen coordinates. smooth=true glides the cursor over ~180ms instead of teleporting.",
+      inputSchema: { x: z.number().int(), y: z.number().int(), smooth: z.boolean().optional() },
     },
-    async ({ x, y }) => {
+    async ({ x, y, smooth }) => {
       try {
         const out = await runPs(config, CS_PRELUDE + `
-[Desk]::Move([int]$env:DSK_X, [int]$env:DSK_Y)
+if ($env:DSK_SMOOTH -eq '1') { [Desk]::Glide([int]$env:DSK_X, [int]$env:DSK_Y, 180) } else { [Desk]::Move([int]$env:DSK_X, [int]$env:DSK_Y) }
 Start-Sleep -Milliseconds 30
 Write-Output ([Desk]::Cursor())
-`, { ...csEnv(), DSK_X: String(x), DSK_Y: String(y) });
+`, { ...csEnv(), DSK_X: String(x), DSK_Y: String(y), DSK_SMOOTH: smooth ? "1" : "0" });
         const [cx, cy] = out.split(",").map(Number);
         return text({ moved: true, cursor: { x: cx, y: cy } });
       } catch (e) { return failure(e); }
@@ -561,7 +778,7 @@ Write-Output ($info | ConvertTo-Json -Compress)
     "find_on_screen",
     {
       title: "Find text on screen (OCR)",
-      description: "OCR the whole screen with the built-in Windows OCR engine and return the center coordinates of every line containing the given text. Coordinates are virtual-screen pixels, ready for mouse_click.",
+      description: "OCR the whole screen with the built-in Windows OCR engine (the capture is upscaled first, which reads small text far better) and return matches for the given text: whole lines plus individual words, each with center coordinates. Coordinates are virtual-screen pixels, ready for mouse_click.",
       inputSchema: { text: z.string() },
     },
     async ({ text: needle }) => {
@@ -576,6 +793,16 @@ $bmp = New-Object System.Drawing.Bitmap($vs.Width, $vs.Height)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen($vs.X, $vs.Y, 0, 0, $bmp.Size)
 $g.Dispose()
+$scale = [Math]::Min(2.0, 2600.0 / [Math]::Max($vs.Width, $vs.Height))
+if ($scale -gt 1.01) {
+  $bmp2 = New-Object System.Drawing.Bitmap([int]($vs.Width * $scale), [int]($vs.Height * $scale))
+  $g2 = [System.Drawing.Graphics]::FromImage($bmp2)
+  $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+  $g2.DrawImage($bmp, 0, 0, $bmp2.Width, $bmp2.Height)
+  $g2.Dispose()
+  $bmp.Dispose()
+  $bmp = $bmp2
+} else { $scale = 1.0 }
 $bmp.Save($env:DSK_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
 $bmp.Dispose()
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -601,11 +828,97 @@ foreach ($line in $result.Lines) {
     $y1 = ($line.Words | ForEach-Object { $_.BoundingRect.Y } | Measure-Object -Minimum).Minimum
     $x2 = ($line.Words | ForEach-Object { $_.BoundingRect.X + $_.BoundingRect.Width } | Measure-Object -Maximum).Maximum
     $y2 = ($line.Words | ForEach-Object { $_.BoundingRect.Y + $_.BoundingRect.Height } | Measure-Object -Maximum).Maximum
-    $matches += @{ text = $line.Text; x = [int](($x1 + $x2) / 2) + $vs.X; y = [int](($y1 + $y2) / 2) + $vs.Y; width = [int]($x2 - $x1); height = [int]($y2 - $y1) }
+    $matches += @{ text = $line.Text; kind = "line"; x = [int](($x1 + $x2) / 2 / $scale) + $vs.X; y = [int](($y1 + $y2) / 2 / $scale) + $vs.Y; width = [int](($x2 - $x1) / $scale); height = [int](($y2 - $y1) / $scale) }
+    foreach ($word in $line.Words) {
+      if ($word.Text -like ("*" + $needle + "*") -or $needle -like ("*" + $word.Text + "*")) {
+        $wr = $word.BoundingRect
+        $matches += @{ text = $word.Text; kind = "word"; x = [int](($wr.X + $wr.Width / 2) / $scale) + $vs.X; y = [int](($wr.Y + $wr.Height / 2) / $scale) + $vs.Y; width = [int]($wr.Width / $scale); height = [int]($wr.Height / $scale) }
+      }
+    }
   }
 }
 Write-Output (@{ found = $matches.Count; matches = $matches } | ConvertTo-Json -Depth 4 -Compress)
 `, { DSK_OUT: outPath, DSK_TEXT_B64: b64(needle) }, { timeoutMs: 90000 });
+        await unlink(outPath).catch(() => {});
+        return text(parseJson(out, out));
+      } catch (e) { return failure(e); }
+    },
+  );
+
+
+  registerTool(
+    "find_color",
+    {
+      title: "Find a color on screen",
+      description: "Capture the screen and find pixels of a given color (#RRGGBB) with a per-channel tolerance. Returns the first match points and the total number of matching pixels.",
+      inputSchema: {
+        color: z.string().describe("#RRGGBB"),
+        tolerance: z.number().int().min(0).max(255).optional().describe("Per-channel tolerance, default 12"),
+        maxResults: z.number().int().min(1).max(200).optional().describe("Default 50"),
+      },
+    },
+    async ({ color, tolerance, maxResults }) => {
+      try {
+        const m = /^#?([0-9a-fA-F]{6})$/.exec(String(color).trim());
+        if (!m) throw new Error("color must be #RRGGBB");
+        const rgb = parseInt(m[1], 16);
+        const outPath = join(tmpdir(), "dsk-color-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + ".png");
+        const out = await runPs(config, CS_PRELUDE + `
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+$vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+$bmp = New-Object System.Drawing.Bitmap($vs.Width, $vs.Height)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($vs.X, $vs.Y, 0, 0, $bmp.Size)
+$g.Dispose()
+$bmp.Save($env:DSK_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+$bmp.Dispose()
+
+$res = [Desk]::FindColor($env:DSK_OUT, [int]$env:DSK_R, [int]$env:DSK_G, [int]$env:DSK_B, [int]$env:DSK_TOL, [int]$env:DSK_MAX)
+$parts = $res -split '\\|'
+$hits = @()
+if ($parts[0]) { foreach ($h in ($parts[0] -split ';')) { $xy = $h -split ','; $hits += @{ x = [int]$xy[0] + $vs.X; y = [int]$xy[1] + $vs.Y } } }
+Write-Output (@{ matches = $hits; totalMatches = [long]$parts[1] } | ConvertTo-Json -Depth 3 -Compress)
+`, { ...csEnv(), DSK_OUT: outPath, DSK_R: String((rgb >> 16) & 255), DSK_G: String((rgb >> 8) & 255), DSK_B: String(rgb & 255), DSK_TOL: String(tolerance ?? 12), DSK_MAX: String(maxResults ?? 50) }, { timeoutMs: 90000 });
+        await unlink(outPath).catch(() => {});
+        return text(parseJson(out, out));
+      } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "find_image",
+    {
+      title: "Find an image on screen",
+      description: "Template matching: locate a small reference image (a PNG/JPG file on this PC, e.g. a cropped button icon) on the screen. Returns match centers with similarity scores (1 = identical).",
+      inputSchema: {
+        image: z.string().describe("Absolute path of the reference image on this PC"),
+        threshold: z.number().min(0.5).max(1).optional().describe("Minimum similarity, default 0.92"),
+        maxResults: z.number().int().min(1).max(20).optional().describe("Default 5"),
+      },
+    },
+    async ({ image, threshold, maxResults }) => {
+      try {
+        const outPath = join(tmpdir(), "dsk-img-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + ".png");
+        const out = await runPs(config, CS_PRELUDE + `
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+$vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+$bmp = New-Object System.Drawing.Bitmap($vs.Width, $vs.Height)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($vs.X, $vs.Y, 0, 0, $bmp.Size)
+$g.Dispose()
+$bmp.Save($env:DSK_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+$bmp.Dispose()
+
+$tplBmp = [System.Drawing.Bitmap]::new($env:DSK_TPL)
+$tw = $tplBmp.Width; $th = $tplBmp.Height; $tplBmp.Dispose()
+$res = [Desk]::FindImage($env:DSK_OUT, $env:DSK_TPL, [double]$env:DSK_TH, [int]$env:DSK_MAX)
+$parts = $res -split '\\|'
+$hits = @()
+if ($parts[0]) { foreach ($h in ($parts[0] -split ';')) { $v = $h -split ','; $hits += @{ x = [int]$v[0] + [int]($tw / 2) + $vs.X; y = [int]$v[1] + [int]($th / 2) + $vs.Y; similarity = [double]$v[2] } } }
+Write-Output (@{ matches = $hits; template = @{ width = $tw; height = $th } } | ConvertTo-Json -Depth 3 -Compress)
+`, { ...csEnv(), DSK_OUT: outPath, DSK_TPL: image, DSK_TH: String(threshold ?? 0.92), DSK_MAX: String(maxResults ?? 5) }, { timeoutMs: 120000 });
         await unlink(outPath).catch(() => {});
         return text(parseJson(out, out));
       } catch (e) { return failure(e); }

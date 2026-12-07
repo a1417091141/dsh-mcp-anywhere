@@ -30,13 +30,13 @@ The plugin's intro and panel on the DSH Plugins page, where the gateway is start
 - **Bearer token** — paste a replacement and press **Save token**, or press **Generate new token** for a random 43-character one. Saving applies immediately, no gateway restart needed, and DSH's own bridge configuration is re-synced automatically. An empty token is refused.
 - **Copy connection config** — address plus token as a ready-to-paste MCP client configuration.
 - **Connections** — live sessions, grouped by IP (one row per IP, however many sessions it holds), with request counts, connect/last-seen times, the last tool called, and the client name. **Operation log** shows the IP's 10 most recent calls with parameter and result summaries (dangerous calls are marked red). **Kick** disconnects every session of that IP — it is not an IP ban; the client can reconnect. **Clear records** wipes call statistics only, never live sessions.
-- **Tool toggles** — each of the 49 tools can be enabled or disabled, effective immediately for all sessions; disabled tools disappear from clients' tool lists. High-risk tools (`shell`, `delete_path`, `kill_process`, `write_text`, `move_path`, `dsh_run`) are shown in red.
+- **Tool toggles** — each of the 51 tools can be enabled or disabled, effective immediately for all sessions; disabled tools disappear from clients' tool lists. High-risk tools (`shell`, `delete_path`, `kill_process`, `write_text`, `move_path`, `dsh_run`) are shown in red.
 - **Connection history** — per-client aggregates: first/last seen, total requests, all IPs used.
 - **Security log** — failed-authentication attempts (time and source IP), the latest 30 plus a total count.
 - **Full log** — every call is also appended to `calls-full-log.jsonl` in the state directory; the panel shows its size and can open or clear it.
 - **Gateway settings** — port, bind address, command timeout, max response bytes, public address, gateway directory, start-on-boot. Port and bind changes need a gateway restart to take effect.
 
-## Tools (49)
+## Tools (51)
 
 - **Files & system**: sys_info, list_dir, read_text, write_text, stat_path, search_text, find_files, file_hash, zip_compress, zip_extract, move_path, copy_path, delete_path, shell
 - **DSH**: dsh_run, dsh_sessions

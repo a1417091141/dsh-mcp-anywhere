@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir, DEFAULT_DIR } from "./gateway.js";
+import { BROWSER_IDS } from "./browsers.js";
 
 const FILE = "settings.json";
 
@@ -14,6 +15,14 @@ export const DEFAULTS = {
   publicHost: "",
   /** Directory holding the gateway program. */
   dir: DEFAULT_DIR,
+  /** Which browser the gateway's browser tools drive: auto | edge | chrome. */
+  browserExe: "auto",
+  /** Launch the controlled browser headless (no visible window). */
+  browserHeadless: false,
+  /** Every browser_launch starts a brand-new browser instance. */
+  browserFresh: false,
+  /** Drive the browser from a clone of the user's everyday browser profile. */
+  browserDailyProfile: false,
 };
 
 const LIMITS = {
@@ -51,6 +60,14 @@ export function normalize(patch = {}) {
     if (!dir) throw new Error("网关目录不能为空");
     next.dir = dir;
   }
+  if (patch.browserExe !== undefined) {
+    const exe = String(patch.browserExe).trim().toLowerCase();
+    if (!["auto", ...BROWSER_IDS].includes(exe)) throw new Error("未知浏览器: " + exe);
+    next.browserExe = exe;
+  }
+  if (patch.browserHeadless !== undefined) next.browserHeadless = Boolean(patch.browserHeadless);
+  if (patch.browserFresh !== undefined) next.browserFresh = Boolean(patch.browserFresh);
+  if (patch.browserDailyProfile !== undefined) next.browserDailyProfile = Boolean(patch.browserDailyProfile);
   return next;
 }
 
@@ -59,7 +76,9 @@ export function loadSettings() {
   if (!existsSync(file)) return { ...DEFAULTS };
   try {
     const raw = JSON.parse(readFileSync(file, "utf8"));
-    return { ...DEFAULTS, ...normalize(raw) };
+    // Keep keys this build does not know about, so a newer settings file
+    // survives an older host (and vice versa) instead of being wiped.
+    return { ...DEFAULTS, ...raw, ...normalize(raw) };
   } catch {
     return { ...DEFAULTS };
   }

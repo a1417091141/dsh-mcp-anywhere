@@ -187,7 +187,7 @@ export async function getStatus(port = DEFAULT_PORT) {
 }
 
 /** Start detached so the gateway outlives this plugin's activation. */
-export function startGateway({ dir = DEFAULT_DIR, port = DEFAULT_PORT, host, timeoutMs, maxBytes, token } = {}) {
+export function startGateway({ dir = DEFAULT_DIR, port = DEFAULT_PORT, host, timeoutMs, maxBytes, token, browserExe, browserHeadless, browserFresh, browserDailyProfile } = {}) {
   ensureDir();
   if (token) writeToken(token);
   else if (!readToken()) writeToken(null);
@@ -197,6 +197,10 @@ export function startGateway({ dir = DEFAULT_DIR, port = DEFAULT_PORT, host, tim
   if (host) env.DSH_MCP_HOST = String(host);
   if (timeoutMs) env.DSH_MCP_TIMEOUT_MS = String(timeoutMs);
   if (maxBytes) env.DSH_MCP_MAX_BYTES = String(maxBytes);
+  if (browserExe && browserExe !== "auto") env.DSH_MCP_BROWSER_EXE_KIND = String(browserExe);
+  if (browserHeadless) env.DSH_MCP_BROWSER_HEADLESS = "1";
+  if (browserFresh) env.DSH_MCP_BROWSER_FRESH = "1";
+  if (browserDailyProfile) env.DSH_MCP_BROWSER_DAILY = "1";
   const child = spawn(process.execPath, ["server.js"], {
     cwd: dir,
     env,
