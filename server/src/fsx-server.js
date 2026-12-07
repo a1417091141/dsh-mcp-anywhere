@@ -1,0 +1,662 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { z } from "zod";
+import express from "express";
+import { appendFileSync, createReadStream, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { join } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { APP } from "./config.js";
+import { bearerAuth } from "./auth.js";
+import { runShell } from "./exec.js";
+import { listSessions, probeDsh, runTask } from "./dsh.js";
+import { copyPath, deletePath, findFiles, listDir, movePath, readText, searchTree, statPath, writeText } from "./fsops.js";
+import { displayPath, toNativePath } from "./paths.js";
+import { registerDesktopTools } from "./desktop.js";
+
+const TOOL_LOG_LIMIT = 200;
+
+/** Tools the owner disabled in the panel. Shared by buildServer's call guard and createApp's persistence + toggle endpoint. */
+const disabledTools = new Set();
+
+/** Lazy tools: when on (the default), a new session sees only the gateway_tools entry until it reveals the rest. */
+let lazyEnabled = true;
+
+function text(payload) {
+  return { content: [{ type: "text", text: typeof payload === "string" ? payload : JSON.stringify(payload, null, 2) }] };
+}
+
+function failure(error) {
+  return { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] };
+}
+
+export function buildServer(config) {
+  const server = new McpServer({ name: APP.name, version: APP.version });
+  const registered = [];
+  const handles = {};
+  const descriptions = {};
+  const registerTool = (name, definition, handler) => {
+    registered.push(name);
+    descriptions[name] = definition.description || "";
+    handles[name] = server.registerTool(name, definition, async (...a) => {
+      if (disabledTools.has(name)) return failure("工具 " + name + " 已被网关管理员禁用（在 MCP 面板里可重新启用）。");
+      return handler(...a);
+    });
+    return handles[name];
+  };
+  const resolve = (p) => toNativePath(p, config.root);
+  const show = (p) => displayPath(p, config.root);
+
+  registerTool(
+    "sys_info",
+    {
+      title: "System info",
+      description: "Report host, root directory, DSH launcher availability and this gateway's settings.",
+      inputSchema: {},
+    },
+    async () => {
+      const dsh = await probeDsh(config);
+      return text({
+        root: config.root,
+        platform: process.platform,
+        node: process.version,
+        dsh,
+        dshProfile: config.dshProfile,
+        timeoutMs: config.timeoutMs,
+        maxBytes: config.maxBytes,
+      });
+    },
+  );
+
+  registerTool(
+    "list_dir",
+    {
+      title: "List directory",
+      description: "List files and directories. Relative paths resolve against the configured root.",
+      inputSchema: {
+        path: z.string().describe("Directory path"),
+        recursive: z.boolean().optional().describe("Walk subdirectories (skips node_modules and .git)"),
+        maxEntries: z.number().int().min(1).max(10000).optional(),
+      },
+    },
+    async ({ path, recursive, maxEntries }) => {
+      try {
+        const target = resolve(path);
+        const result = await listDir(target, { recursive, maxEntries });
+        return text({ ...result, path: show(result.path), entries: result.entries.map((e) => ({ ...e, path: show(e.path) })) });
+      } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "read_text",
+    {
+      title: "Read text file",
+      description: "Read a UTF-8 text file by line range. Use line offsets for large files.",
+      inputSchema: {
+        path: z.string(),
+        offset: z.number().int().min(1).optional().describe("1-based first line"),
+        limit: z.number().int().min(1).max(5000).optional().describe("Max lines to return"),
+      },
+    },
+    async ({ path, offset, limit }) => {
+      try { return text(await readText(resolve(path), { offset, limit, maxBytes: config.maxBytes })); }
+      catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "write_text",
+    {
+      title: "Write text file",
+      description: "Create or overwrite a UTF-8 text file, creating parent directories. Pass append to add instead.",
+      inputSchema: {
+        path: z.string(),
+        content: z.string(),
+        append: z.boolean().optional().describe("Append instead of overwriting"),
+      },
+    },
+    async ({ path, content, append }) => {
+      try { return text(await writeText(resolve(path), content, { append })); }
+      catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "stat_path",
+    {
+      title: "Stat path",
+      description: "Size, type and timestamps for one path.",
+      inputSchema: { path: z.string() },
+    },
+    async ({ path }) => {
+      try { return text(await statPath(resolve(path))); } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "search_text",
+    {
+      title: "Search file contents",
+      description: "Regex search across a directory tree. Skips node_modules, .git and binary files.",
+      inputSchema: {
+        path: z.string().describe("Directory to search"),
+        pattern: z.string().describe("JavaScript regular expression, case-insensitive"),
+        include: z.string().optional().describe('Filename glob, e.g. "*.ts"'),
+        maxMatches: z.number().int().min(1).max(2000).optional(),
+      },
+    },
+    async ({ path, pattern, include, maxMatches }) => {
+      try {
+        const result = await searchTree(resolve(path), { pattern, include, maxMatches });
+        return text({ ...result, root: show(result.root), matches: result.matches.map((m) => ({ ...m, path: show(m.path) })) });
+      } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "move_path",
+    { title: "Move or rename", description: "Move or rename a file or directory.", inputSchema: { from: z.string(), to: z.string() } },
+    async ({ from, to }) => {
+      try { const r = await movePath(resolve(from), resolve(to)); return text({ from: show(r.from), to: show(r.to) }); }
+      catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "copy_path",
+    { title: "Copy file", description: "Copy one file, creating parent directories.", inputSchema: { from: z.string(), to: z.string() } },
+    async ({ from, to }) => {
+      try { const r = await copyPath(resolve(from), resolve(to)); return text({ from: show(r.from), to: show(r.to) }); }
+      catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "delete_path",
+    {
+      title: "Delete path",
+      description: "Delete a file or directory. Directories require recursive=true. This is irreversible.",
+      inputSchema: { path: z.string(), recursive: z.boolean().optional() },
+    },
+    async ({ path, recursive }) => {
+      try { const r = await deletePath(resolve(path), { recursive }); return text({ path: show(r.path), deleted: true, recursive: r.recursive }); }
+      catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "shell",
+    {
+      title: "Run shell command",
+      description: "Execute a command locally and return stdout, stderr and exit code. Full machine control.",
+      inputSchema: {
+        command: z.string(),
+        shell: z.enum(["cmd", "bash", "powershell"]).optional().describe("Default cmd"),
+        cwd: z.string().optional().describe("Working directory, defaults to the configured root"),
+        timeoutMs: z.number().int().min(1000).max(600000).optional(),
+      },
+    },
+    async ({ command, shell, cwd, timeoutMs }) => {
+      try {
+        const r = await runShell(command, {
+          cwd: cwd ? resolve(cwd) : config.root,
+          shell,
+          timeoutMs: timeoutMs ?? config.timeoutMs,
+          maxBytes: config.maxBytes,
+        });
+        return text({ ...r, cwd: cwd ? show(resolve(cwd)) : show(config.root) });
+      } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "dsh_run",
+    {
+      title: "Run a DSH task",
+      description:
+        "Ask the local DeepSeek Harness to perform a task and return its answer. Each call is a fresh headless process unless sessionId is given to continue one.",
+      inputSchema: {
+        task: z.string().describe("Natural-language task for DSH"),
+        sessionId: z.string().optional().describe("Continue this persisted session instead of starting fresh"),
+        json: z.boolean().optional().describe("Return newline-delimited run events instead of the final message"),
+        permissionMode: z.string().optional(),
+        approvalPolicy: z.enum(["ask", "never"]).optional().describe('Use "never" so an unattended run cannot block'),
+        timeoutMs: z.number().int().min(1000).max(3600000).optional(),
+      },
+    },
+    async (args) => {
+      try {
+        // Unattended calls must never wait on an approval prompt.
+        const result = await runTask(config, { approvalPolicy: "never", ...args, timeoutMs: args.timeoutMs });
+        return result.exitCode === 0 ? text(result) : { isError: true, content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "dsh_sessions",
+    {
+      title: "List DSH sessions",
+      description: "List persisted DSH sessions on this machine so a client can pick one to continue.",
+      inputSchema: { limit: z.number().int().min(1).max(500).optional() },
+    },
+    async ({ limit }) => {
+      try { return text(await listSessions({ limit })); } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "find_files",
+    {
+      title: "Find files by name",
+      description: "Recursively find files whose name matches a glob pattern (e.g. *.json, client*). Skips node_modules and .git. Relative paths resolve against the configured root.",
+      inputSchema: {
+        path: z.string().optional().describe("Directory to search under; defaults to the root"),
+        pattern: z.string().describe("Name glob, e.g. *.json"),
+        maxResults: z.number().int().min(1).max(1000).optional().describe("Default 100"),
+      },
+    },
+    async ({ path, pattern, maxResults }) => {
+      try {
+        const base = resolve(path || ".");
+        const result = await findFiles(base, { pattern, maxResults });
+        return text({ root: show(base), pattern, count: result.files.length, truncated: result.truncated, files: result.files.map((f) => ({ ...f, path: show(f.path) })) });
+      } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "file_hash",
+    {
+      title: "Hash a file",
+      description: "Compute a file's hash (SHA256 by default; also sha1, sha512, md5).",
+      inputSchema: {
+        path: z.string(),
+        algorithm: z.enum(["sha256", "sha1", "sha512", "md5"]).optional(),
+      },
+    },
+    async ({ path, algorithm }) => {
+      try {
+        const target = resolve(path);
+        const algo = algorithm || "sha256";
+        const hash = createHash(algo);
+        await new Promise((resolveHash, rejectHash) => {
+          const stream = createReadStream(target);
+          stream.on("data", (chunk) => hash.update(chunk));
+          stream.on("end", resolveHash);
+          stream.on("error", rejectHash);
+        });
+        const info = await statPath(target);
+        return text({ path: show(target), algorithm: algo, hash: hash.digest("hex"), bytes: info.size });
+      } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "zip_compress",
+    {
+      title: "Compress to zip",
+      description: "Compress a file or directory into a zip archive (overwrites the destination).",
+      inputSchema: { path: z.string(), destination: z.string() },
+    },
+    async ({ path, destination }) => {
+      try {
+        const src = resolve(path);
+        const dst = resolve(destination);
+        const pre = await runShell("Compress-Archive -LiteralPath $env:DSK_ZIP_SRC -DestinationPath $env:DSK_ZIP_DST -Force; (Get-Item $env:DSK_ZIP_DST).Length", {
+          cwd: config.root,
+          shell: "powershell",
+          timeoutMs: 300000,
+          maxBytes: config.maxBytes,
+          env: { DSK_ZIP_SRC: src, DSK_ZIP_DST: dst },
+        });
+        if (pre.exitCode !== 0) throw new Error("Compress-Archive failed: " + (pre.stderr || pre.stdout || "").slice(0, 400));
+        return text({ path: show(dst), bytes: Number((pre.stdout || "").trim()) || null });
+      } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "zip_extract",
+    {
+      title: "Extract a zip",
+      description: "Extract a zip archive into the destination directory (created when missing; existing files are overwritten).",
+      inputSchema: { path: z.string(), destination: z.string() },
+    },
+    async ({ path, destination }) => {
+      try {
+        const src = resolve(path);
+        const dst = resolve(destination);
+        const r = await runShell("New-Item -ItemType Directory -Force -Path $env:DSK_ZIP_DST | Out-Null; Expand-Archive -LiteralPath $env:DSK_ZIP_SRC -DestinationPath $env:DSK_ZIP_DST -Force; (Get-ChildItem $env:DSK_ZIP_DST -Recurse -File | Measure-Object).Count", {
+          cwd: config.root,
+          shell: "powershell",
+          timeoutMs: 300000,
+          maxBytes: config.maxBytes,
+          env: { DSK_ZIP_SRC: src, DSK_ZIP_DST: dst },
+        });
+        if (r.exitCode !== 0) throw new Error("Expand-Archive failed: " + (r.stderr || r.stdout || "").slice(0, 400));
+        return text({ path: show(dst), files: Number((r.stdout || "").trim()) || 0 });
+      } catch (e) { return failure(e); }
+    },
+  );
+  registerDesktopTools(registerTool, config, { text, failure });
+
+  server.__lazyHiddenSet = new Set();
+  if (lazyEnabled) {
+    registerTool(
+      "gateway_tools",
+      {
+        title: "Reveal gateway tools (lazy entry)",
+        description: "Reveal this PC gateway's tools for the session. Lazy loading is on, so only this entry is visible until you call it. Categories - files: list_dir, read_text, write_text, stat_path, search_text, move_path, copy_path, delete_path, find_files, file_hash, zip_compress, zip_extract; shell and DSH: shell, dsh_run, dsh_sessions, sys_info; desktop: screenshot, screenshot_window, ui_tree, find_on_screen, screen_info, mouse_move, mouse_click, mouse_drag, mouse_scroll, type_text, key_press, list_windows, focus_window, window_control, open_app, list_processes, kill_process, clipboard_get, clipboard_set, notify, wait. Call with no arguments to reveal all tools, or pass query (a word from a tool name or description, e.g. screenshot) or names to reveal only what you need. Revealed tools join your tool list from the next step and stay available until the session ends.",
+        inputSchema: {
+          query: z.string().optional().describe("Only reveal tools whose name or description contains this text"),
+          names: z.array(z.string()).optional().describe("Only reveal these tool names"),
+        },
+      },
+      async ({ query, names }) => {
+        const all = registered.filter((n) => n !== "gateway_tools");
+        let pick = all;
+        if (Array.isArray(names) && names.length) pick = all.filter((n) => names.includes(n));
+        else if (query) { const q = String(query).toLowerCase(); pick = all.filter((n) => n.toLowerCase().includes(q) || (descriptions[n] || "").toLowerCase().includes(q)); }
+        const shown = [];
+        for (const n of pick) {
+          if (disabledTools.has(n)) continue;
+          handles[n].enable();
+          server.__lazyHiddenSet.delete(n);
+          shown.push(n);
+        }
+        return text({ revealed: shown.length, tools: shown.map((n) => ({ name: n, description: descriptions[n] || "" })), note: "Revealed tools join your tool list from the next step. Tools the owner disabled in the panel stay hidden." });
+      },
+    );
+    for (const n of registered) {
+      if (n === "gateway_tools") continue;
+      handles[n].disable();
+      server.__lazyHiddenSet.add(n);
+    }
+  }
+
+  server.__toolNames = registered;
+  server.__toolHandles = handles;
+  return server;
+}
+
+/** Express app: session-based MCP over Streamable HTTP. initialize creates a session; kicking drops that one session and the client may reconnect. */
+export function createApp(config) {
+  const app = express();
+  app.use(express.json({ limit: "32mb" }));
+  const toolLog = [];
+  const startedAt = Date.now();
+  const clients = new Map();
+  const persistFile = config.stateDir ? join(config.stateDir, "calls-log.json") : null;
+  const fullLogFile = config.stateDir ? join(config.stateDir, "calls-full-log.jsonl") : null;
+  const authFailFile = config.stateDir ? join(config.stateDir, "auth-fails.json") : null;
+  const authFails = [];
+  if (authFailFile && existsSync(authFailFile)) {
+    try { const arr = JSON.parse(readFileSync(authFailFile, "utf8")); if (Array.isArray(arr)) authFails.push(...arr.slice(-300)); } catch {}
+  }
+  const recordAuthFail = (req) => {
+    authFails.push({ at: new Date().toISOString(), ip: String((req.headers && req.headers["x-forwarded-for"]) || (req.socket && req.socket.remoteAddress) || ""), method: req.method, path: req.originalUrl || req.url || "", userAgent: (typeof req.get === "function" ? req.get("user-agent") : "") || "" });
+    if (authFails.length > 300) authFails.splice(0, authFails.length - 300);
+    if (authFailFile) { try { writeFileSync(authFailFile, JSON.stringify(authFails, null, 1)); } catch {} }
+  };
+  const auth = bearerAuth(config, recordAuthFail);
+  if (persistFile && existsSync(persistFile)) {
+    try {
+      const saved = JSON.parse(readFileSync(persistFile, "utf8"));
+      if (Array.isArray(saved.calls)) toolLog.push(...saved.calls.slice(-200));
+      if (Array.isArray(saved.clients)) for (const pair of saved.clients) if (Array.isArray(pair) && pair.length === 2) clients.set(pair[0], pair[1]);
+    } catch {}
+  }
+  let persistTimer = null;
+  const schedulePersist = () => {
+    if (!persistFile || persistTimer) return;
+    persistTimer = setTimeout(() => {
+      persistTimer = null;
+      try { writeFileSync(persistFile, JSON.stringify({ calls: toolLog.slice(-200), clients: [...clients.entries()] })); } catch {}
+    }, 1000);
+    persistTimer.unref?.();
+  };
+  const lazyFile = config.stateDir ? join(config.stateDir, "lazy-tools.json") : null;
+  if (lazyFile && existsSync(lazyFile)) {
+    try { const j = JSON.parse(readFileSync(lazyFile, "utf8")); if (typeof j?.enabled === "boolean") lazyEnabled = j.enabled; } catch {}
+  }
+  const persistLazy = () => { if (lazyFile) { try { writeFileSync(lazyFile, JSON.stringify({ enabled: lazyEnabled }) + "\n"); } catch {} } };
+  const toolNames = buildServer(config).__toolNames;
+
+  app.get("/health", (req, res) => {
+    res.json({ ok: true, name: APP.name, version: APP.version, root: config.root, tools: toolNames.length, toolNames, tokenSource: config.tokenSource, startedAt: new Date(startedAt).toISOString(), uptimeSec: Math.floor((Date.now() - startedAt) / 1000) });
+  });
+
+  app.use("/mcp", auth);
+
+  const disabledFile = config.stateDir ? join(config.stateDir, "disabled-tools.json") : null;
+  if (disabledFile && existsSync(disabledFile)) {
+    try {
+      const arr = JSON.parse(readFileSync(disabledFile, "utf8"));
+      if (Array.isArray(arr)) for (const n of arr) if (typeof n === "string") disabledTools.add(n);
+    } catch {}
+  }
+  const persistDisabled = () => {
+    if (!disabledFile) return;
+    try { writeFileSync(disabledFile, JSON.stringify([...disabledTools], null, 2) + "\n"); } catch {}
+  };
+  const liveServers = new Set();
+  const applyDisabled = (server) => {
+    const reg = server.__toolHandles || {};
+    for (const name of Object.keys(reg)) {
+      if (disabledTools.has(name)) reg[name].disable();
+      else if (server.__lazyHiddenSet && server.__lazyHiddenSet.has(name)) reg[name].disable();
+      else reg[name].enable();
+    }
+  };
+  const transports = new Map();
+  const sessions = new Map();
+  const sweep = setInterval(() => {
+    const cutoff = Date.now() - 30 * 60 * 1000;
+    for (const [sid, s] of sessions) {
+      if (new Date(s.lastSeen).getTime() < cutoff) {
+        const t = transports.get(sid);
+        transports.delete(sid);
+        sessions.delete(sid);
+        if (t) t.close().catch(() => {});
+      }
+    }
+  }, 60 * 1000);
+  sweep.unref?.();
+
+  app.post("/mcp", async (req, res) => {
+    const clientIp = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "").split(",")[0].trim().replace(/^::ffff:/, "");
+    const userAgent = req.headers["user-agent"] || "";
+    const clientInfo = req.body?.params?.clientInfo ? { name: req.body.params.clientInfo.name || "", version: req.body.params.clientInfo.version || "" } : null;
+    const caller = req.gatewayCaller || null;
+    const argsObj = req.body?.params?.arguments || null;
+    const detail = (() => {
+      if (!argsObj) return null;
+      try {
+        const toolName = req.body?.params?.name;
+        const cut = (s, n) => { const v = String(s == null ? "" : s); return v.length > (n || 180) ? v.slice(0, n || 180) + "…" : v; };
+        if (toolName === "shell") return cut(argsObj.command);
+        if (toolName === "dsh_run") return cut(argsObj.task);
+        if (toolName === "type_text") return cut(argsObj.text, 120);
+        if (toolName === "key_press") return cut(argsObj.keys, 60);
+        if (toolName === "move_path" || toolName === "copy_path") return cut((argsObj.from || "") + " -> " + (argsObj.to || ""), 160);
+        if (toolName === "write_text") {
+          const body = String(argsObj.content == null ? "" : argsObj.content);
+          return (argsObj.path || "") + " | 写入 " + body.length + " 字符 | " + body.slice(0, 150).replace(/\r?\n/g, " ");
+        }
+        if (argsObj.path) return cut(argsObj.path, 160);
+        return cut(JSON.stringify(argsObj), 180);
+      } catch { return null; }
+    })();
+    const started = Date.now();
+    const sidHeader = typeof req.headers["mcp-session-id"] === "string" ? req.headers["mcp-session-id"] : null;
+    const isInitialize = req.body?.method === "initialize";
+    let transport = sidHeader ? transports.get(sidHeader) : undefined;
+    let server = null;
+    let sessionId = sidHeader;
+    let responseBody = "";
+    let responseFull = false;
+    const capture = (chunk) => {
+      try {
+        if (responseFull || chunk == null) return;
+        const piece = typeof chunk === "string" ? chunk : chunk instanceof Uint8Array ? Buffer.from(chunk).toString("utf8") : String(chunk);
+        responseBody += piece;
+        if (responseBody.length > 16384) { responseBody = responseBody.slice(0, 16384); responseFull = true; }
+      } catch {}
+    };
+    res.on("close", () => {
+      const entry = { at: new Date().toISOString(), ms: Date.now() - started, method: req.body?.method ?? null, tool: req.body?.params?.name ?? null, ip: clientIp, userAgent, client: clientInfo, caller, detail, session: sessionId };
+      try {
+        const dataLine = responseBody.split(/\r?\n/).find((l) => l.startsWith("data:"));
+        const payload = dataLine ? JSON.parse(dataLine.slice(5).trim()) : null;
+        const parts = Array.isArray(payload?.result?.content) ? payload.result.content.filter((c) => c && c.type === "text").map((c) => String(c.text == null ? "" : c.text)) : [];
+        if (parts.length) { const joined = parts.join(""); entry.result = joined.length > 220 ? joined.slice(0, 220) : joined; }
+      } catch {}
+      toolLog.push(entry);
+      if (fullLogFile) { try { appendFileSync(fullLogFile, JSON.stringify(entry) + "\n"); } catch {} }
+      const clientKey = caller ? "token:" + caller : (userAgent || clientInfo?.name || clientIp);
+      const prev = clients.get(clientKey) || { ip: clientIp, ips: [], userAgent, client: clientInfo, firstSeen: entry.at, lastSeen: entry.at, requests: 0, lastMethod: null, lastTool: null, tools: {} };
+      prev.ip = clientIp;
+      if (prev.ipTotal == null) prev.ipTotal = (prev.ips || []).length;
+      if (clientIp && !prev.ips.includes(clientIp)) { prev.ips.push(clientIp); prev.ipTotal += 1; if (prev.ips.length > 5) prev.ips = prev.ips.slice(-5); }
+      prev.lastSeen = entry.at;
+      if (caller) prev.caller = caller;
+      prev.requests += 1;
+      prev.lastMethod = entry.method;
+      if (clientInfo) prev.client = clientInfo;
+      if (userAgent) prev.userAgent = userAgent;
+      if (entry.tool) { prev.lastTool = entry.tool; prev.tools[entry.tool] = (prev.tools[entry.tool] || 0) + 1; }
+      if (!Array.isArray(prev.ops)) prev.ops = [];
+      prev.ops.push({ at: entry.at, tool: entry.tool, method: entry.method, ms: entry.ms, ip: clientIp, detail: entry.detail, result: entry.result });
+      if (prev.ops.length > 20) prev.ops = prev.ops.slice(-20);
+      clients.set(clientKey, prev);
+      const sess = sessionId ? sessions.get(sessionId) : null;
+      if (sess) {
+        sess.lastSeen = entry.at;
+        if (entry.tool) {
+          sess.requests += 1;
+          sess.lastTool = entry.tool;
+          sess.ops.push({ at: entry.at, tool: entry.tool, method: entry.method, ms: entry.ms, detail: entry.detail, result: entry.result });
+          if (sess.ops.length > 20) sess.ops = sess.ops.slice(-20);
+        }
+      }
+      schedulePersist();
+      if (toolLog.length > TOOL_LOG_LIMIT) toolLog.shift();
+    });
+    try {
+      if (!transport) {
+        if (!isInitialize) {
+          res.status(400).json({ jsonrpc: "2.0", error: { code: -32000, message: "no session: send an initialize request first; a kicked session must reconnect" }, id: null });
+          return;
+        }
+        server = buildServer(config);
+        applyDisabled(server);
+        liveServers.add(server);
+        transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: () => randomUUID(),
+          onsessioninitialized: (sid) => {
+            sessionId = sid;
+            transports.set(sid, transport);
+            sessions.set(sid, { id: sid, ip: clientIp, userAgent, client: clientInfo, connectedAt: new Date().toISOString(), lastSeen: new Date().toISOString(), requests: 0, lastTool: null, ops: [] });
+          },
+        });
+        transport.onclose = () => {
+          const sid = transport.sessionId;
+          if (sid) { transports.delete(sid); sessions.delete(sid); }
+          if (server) { liveServers.delete(server); server.close().catch(() => {}); }
+        };
+        await server.connect(transport);
+      }
+      const originalWrite = res.write;
+      const originalEnd = res.end;
+      res.write = function (chunk, encoding, callback) {
+        capture(chunk);
+        return originalWrite.call(this, chunk, encoding, callback);
+      };
+      res.end = function (chunk, encoding, callback) {
+        capture(chunk);
+        return originalEnd.call(this, chunk, encoding, callback);
+      };
+      await transport.handleRequest(req, res, req.body);
+      if (transport.sessionId) sessionId = transport.sessionId;
+    } catch (err) {
+      if (!res.headersSent) res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: String(err?.message || err) }, id: null });
+    }
+  });
+
+  const routeToSession = async (req, res) => {
+    const sid = req.headers["mcp-session-id"];
+    const t = typeof sid === "string" ? transports.get(sid) : undefined;
+    if (!t) {
+      res.status(400).json({ jsonrpc: "2.0", error: { code: -32000, message: "no session" }, id: null });
+      return;
+    }
+    await t.handleRequest(req, res);
+  };
+  app.get("/mcp", routeToSession);
+  app.delete("/mcp", routeToSession);
+
+  app.get("/calls", auth, (req, res) => res.json({ count: toolLog.length, calls: toolLog.slice(-50), clients: [...clients.values()].sort((a, b) => String(b.lastSeen).localeCompare(String(a.lastSeen))), startedAt: new Date(startedAt).toISOString(), uptimeSec: Math.floor((Date.now() - startedAt) / 1000), tools: toolNames.map((n) => ({ name: n, enabled: !disabledTools.has(n) })), sessions: [...sessions.values()].sort((a, b) => String(b.connectedAt).localeCompare(String(a.connectedAt))), authFails: authFails.slice(-30).reverse(), authFailTotal: authFails.length, lazyTools: lazyEnabled, fullLogBytes: (() => { try { return fullLogFile ? statSync(fullLogFile).size : 0; } catch { return 0; } })() }));
+
+  app.delete("/calls", auth, (req, res) => {
+    toolLog.length = 0;
+    clients.clear();
+    schedulePersist();
+    res.json({ ok: true, cleared: true });
+  });
+
+  // Kick one live session offline. Nothing about the client's IP or token
+  // changes, so it can reconnect with a fresh initialize.
+  app.delete("/sessions/:id", auth, async (req, res) => {
+    const t = transports.get(req.params.id);
+    if (!t) { res.status(404).json({ error: "no such session" }); return; }
+    transports.delete(req.params.id);
+    sessions.delete(req.params.id);
+    try { await t.close(); } catch {}
+    res.json({ ok: true, kicked: req.params.id });
+  });
+
+  // Enable/disable one tool for every current and future session.
+  app.post("/tools/toggle", auth, (req, res) => {
+    const name = String(req.body?.name || "");
+    if (!toolNames.includes(name)) { res.status(404).json({ error: "unknown tool" }); return; }
+    if (req.body?.disabled) disabledTools.add(name);
+    else disabledTools.delete(name);
+    persistDisabled();
+    for (const s of liveServers) applyDisabled(s);
+    res.json({ ok: true, tools: toolNames.map((n) => ({ name: n, enabled: !disabledTools.has(n) })) });
+  });
+
+  // Lazy tools toggle: off reveals every live session at once; on applies to new sessions.
+  app.post("/tools/lazy", auth, (req, res) => {
+    lazyEnabled = req.body?.enabled !== false;
+    persistLazy();
+    if (!lazyEnabled) for (const s of liveServers) { if (s.__lazyHiddenSet) s.__lazyHiddenSet.clear(); applyDisabled(s); }
+    res.json({ ok: true, lazyTools: lazyEnabled });
+  });
+
+  // The complete call log: download its content or clear it.
+  app.get("/full-log", auth, (req, res) => {
+    if (!fullLogFile || !existsSync(fullLogFile)) { res.json({ size: 0, lines: 0, content: "" }); return; }
+    const buf = readFileSync(fullLogFile);
+    const MAX = 8 * 1024 * 1024;
+    const part = buf.length > MAX ? buf.subarray(buf.length - MAX) : buf;
+    const content = part.toString("utf8");
+    res.json({ size: buf.length, lines: content ? content.split("\n").filter(Boolean).length : 0, truncated: buf.length > MAX, content });
+  });
+  app.delete("/full-log", auth, (req, res) => {
+    if (fullLogFile) { try { writeFileSync(fullLogFile, ""); } catch {} }
+    res.json({ ok: true, cleared: true });
+  });
+  app.post("/full-log/open", auth, (req, res) => {
+    if (!fullLogFile || !existsSync(fullLogFile)) { res.status(404).json({ error: "log file not found" }); return; }
+    try {
+      const child = spawn("cmd", ["/c", "start", "", fullLogFile], { detached: true, stdio: "ignore" });
+      child.unref();
+      res.json({ ok: true, opened: true });
+    } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : String(e) }); }
+  });
+
+  return app;
+}

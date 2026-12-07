@@ -1,0 +1,25 @@
+# dsh-mcp-gateway - bundle patch layer
+# Mounts two loader rows: the gateway-control plugin itself (panel, agent
+# tools, control routes) and the in-box MCP client bridge pointed at the
+# local gateway server, so DSH sessions can call the gateway tools natively
+# as mcp__gateway__<tool>. The Authorization header is NOT shipped here
+# (this bundle is distributable); the gateway plugin writes the full bridge
+# config, including the current token, as an override row into the profile's
+# own cordis.patch.yml between the dsh-mcp-gateway markers.
+- insert:
+    - id: dsh-gateway-control
+      name: "@local/dsh-gateway-control"
+
+    - id: dsh-gateway-bridge
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: gateway
+        transport: streamable-http
+        url: http://127.0.0.1:8787/mcp
+        toolCallTimeoutMs: 120000
+        failOnStartupError: false
+        reconnect:
+          enabled: true
+          initialDelayMs: 500
+          maxDelayMs: 30000
+          maxAttempts: 10

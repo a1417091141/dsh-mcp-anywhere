@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Gateway control",
+    "description": "Start, stop and re-key the public MCP gateway that exposes this machine.",
+    "detail": "docs/DETAIL.en.md"
+  }
+}

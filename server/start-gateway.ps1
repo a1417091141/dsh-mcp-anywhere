@@ -1,0 +1,21 @@
+# Start dsh-mcp-gateway in the background and open the firewall port.
+# Run this script from an elevated PowerShell window.
+$ErrorActionPreference = 'Stop'
+$port = if ($env:DSH_MCP_PORT) { $env:DSH_MCP_PORT } else { 8787 }
+$dir = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+$ruleName = "dsh-mcp-gateway $port"
+if (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) {
+  New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Allow -Protocol TCP -LocalPort $port | Out-Null
+  Write-Host "firewall rule added for TCP $port"
+} else {
+  Write-Host "firewall rule already present for TCP $port"
+}
+
+$existing = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
+  Where-Object { $_.CommandLine -like '*dshmcp*server.js*' }
+if ($existing) { Write-Host "already running (pid $($existing.ProcessId))"; return }
+
+Start-Process -FilePath "node" -ArgumentList "server.js" -WorkingDirectory $dir -WindowStyle Hidden
+Write-Host "started; token in $env:USERPROFILE\.dsh\dsh-mcp-gateway\token.txt"
+Write-Host "health: http://127.0.0.1:$port/health"

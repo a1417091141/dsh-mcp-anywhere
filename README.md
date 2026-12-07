@@ -1,0 +1,83 @@
+# dsh-gateway：DSH 远程控制网关插件
+
+给 DeepSeek Harness（DSH）用的插件 + MCP 网关服务。装好后，外部 MCP 客户端可以通过网络连接这台 Windows 电脑：读写文件、执行命令、派活给 DSH，另外还有完整的桌面控制（看屏幕、动鼠标键盘、操作窗口和剪贴板、读界面结构树），共 37 个工具。
+
+仓库地址：https://github.com/a1417091141/dsh-mcp-anywhere
+
+## 包里有什么
+
+- 插件本体（本文件夹根目录）：在 DSH 里启停网关、管理令牌、查看连接者，面板有三个入口（见下）
+- `server/`：网关服务本体，依赖已经打包在 `server/node_modules` 里，不用再装任何东西
+
+## 环境要求
+
+- Windows 10/11
+- 已安装 DeepSeek Harness
+- 桌面控制（截图/键鼠）需要电脑处于解锁状态；锁屏时只能用文件和命令类工具
+
+## 安装
+
+1. 把整个 `dsh-gateway` 文件夹放到任意位置（路径随意，插件会自动找到自带的 `server`）
+2. 打开 DeepSeek Harness：插件 → 添加插件 → 选择这个文件夹
+3. 重启一次 DSH，在插件面板里点“启动网关”
+
+令牌会自动生成，保存在 `%USERPROFILE%\.dsh\dsh-mcp-gateway\token.txt`，也可以在插件面板里查看和修改。
+
+## 管理面板
+
+同一套面板有三个入口，功能完全一样：
+
+- 会话窗口顶部的「MCP 开」按钮，点开向下弹出
+- DSH「设置」页左侧导航里的「MCP 网关」
+- 插件页里本插件的设置区
+
+面板里可以：
+
+- 启动 / 停止 / 重启网关，查看运行状态和对外地址（本机 / 局域网 / 公网），一键自检外网连通
+- 查看、修改、随机生成令牌，一键复制完整的连接配置
+- 看「连接者」：谁连着、调了多少次、最近做了什么（同一 IP 的多个会话合并成一行显示，每个 IP 显示最近 10 条操作记录），可以把某个连接者踢下线（只是断开会话，不是封 IP，对方重连后还能进来）
+- 逐个启用 / 禁用工具（比如不用桌面控制时把键鼠类工具关掉）
+- 看连接历史、安全日志（令牌错误的连接尝试）和完整操作日志（可直接打开或清空）
+- 改网关设置：端口、监听地址、超时、回传上限、公网地址、网关目录、开机自启
+
+## DSH 自己也能用这些工具
+
+插件启用后，DSH 的桌面会话会自动接入网关的全部工具（名字带 `mcp__gateway__` 前缀），不用再单独配 MCP 客户端。令牌在面板里改掉后会自动同步，DSH 那边不用手动更新。
+
+另外网关默认开启「工具按需展开」：新的 MCP 会话一开始只露出一个展开入口，模型需要时再按需展开其余工具的定义，省上下文（工具定义每一步都要占几千 token）。这个开关不放在面板里，默认一直开着。
+
+## 客户端怎么连
+
+- MCP 地址：`http://<这台电脑的公网 IP 或域名>:8787/mcp`
+- 请求头：`Authorization: Bearer <令牌>`
+- 只在局域网用就填内网 IP；要公网访问，需要在路由器上把 8787 端口转发到这台电脑，并放行 Windows 防火墙（以管理员身份运行一次 `server/start-gateway.ps1` 可自动放行）
+
+## 工具清单（37 个）
+
+- 文件与系统：sys_info、list_dir、read_text、write_text、stat_path、search_text、find_files、file_hash、zip_compress、zip_extract、move_path、copy_path、delete_path、shell
+- DSH 联动：dsh_run、dsh_sessions
+- 桌面控制：screen_info、screenshot、screenshot_window、find_on_screen、ui_tree、mouse_move、mouse_click、mouse_drag、mouse_scroll、type_text、key_press、list_windows、focus_window、window_control、open_app、list_processes、kill_process、clipboard_get、clipboard_set、notify、wait
+
+外加一个按需展开模式的展开入口 gateway_tools（不算在 37 个里）。
+
+## 可选配置（环境变量）
+
+- `DSH_MCP_PORT`：端口，默认 8787
+- `DSH_MCP_ROOT`：文件和命令工具的工作根目录，默认是用户主目录
+- `DSH_MCP_TOKEN`：指定令牌，不设则用令牌文件里的
+- `DSH_MCP_DIR`：网关服务目录，默认是插件自带的 `server` 文件夹，一般不用改
+
+## 安全警告（重要）
+
+拿到令牌的人，等于拿到这台电脑的完整控制权：文件、命令、屏幕、鼠标键盘都能操作。所以：
+
+- 令牌只发给完全可信的人，绝对不要公开发出来
+- 不用的时候，在插件面板里把网关停掉
+- 公网端口转发建议只在需要时开启；链路是明文 HTTP，有条件的话在前面套一层 HTTPS 反向代理或改走 Tailscale / Cloudflare Tunnel
+
+## 常见问题
+
+- 截图失败或黑屏：多半是屏幕锁了，解锁后重试
+- 插件面板里网关目录不对：面板设置里可以改；或者删掉 `%USERPROFILE%\.dsh\dsh-mcp-gateway\settings.json` 恢复默认
+- DSH 会话里看不到 `mcp__gateway__` 工具：重启一次 DSH；还不行就检查插件是否启用
+- DSH 装在非默认盘：网关由插件启动时会自动按宿主程序的位置定位 DSH，一般不用管
