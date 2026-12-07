@@ -1,4 +1,5 @@
 import { clearPersistedLog, getStatus, readToken, startGateway, stopGateway, writeToken } from "../src/gateway.js";
+import { applyUpdate as applyUpdateNow, checkUpdate as checkUpdateNow, updateInfo } from "../src/update.js";
 import { loadSettings, saveSettings } from "../src/settings.js";
 import { endpointsFor } from "../src/endpoints.js";
 
@@ -62,11 +63,14 @@ export class GatewayControl {
       settings,
       endpoints,
       connections,
+      update: updateInfo(),
       tokenSet: Boolean(readToken()),
       tokenPreview: readToken() ? readToken().slice(0, 4) + "…" + readToken().slice(-4) : null,
     };
   }
 
+  checkUpdate() { return checkUpdateNow(); }
+  applyUpdate() { return applyUpdateNow(); }
   start() {
     const settings = this.settings();
     return startGateway({ dir: settings.dir, port: settings.port, host: settings.host, timeoutMs: settings.timeoutMs, maxBytes: settings.maxBytes });

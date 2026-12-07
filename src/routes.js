@@ -83,6 +83,8 @@ export function registerRoutes(ctx, service) {
           if (action === "toggle-tool") { reply(res, 200, await service.toggleTool(body.name, body.disabled)); return; }
           if (action === "set-lazy") { reply(res, 200, await service.setLazy(body.enabled)); return; }
           if (action === "open-full-log") { reply(res, 200, await service.openFullLog()); return; }
+          if (action === "check-update") { reply(res, 200, await service.checkUpdate()); return; }
+          if (action === "apply-update") { reply(res, 200, await service.applyUpdate()); return; }
           if (action === "clear-full-log") { reply(res, 200, await service.clearFullLog()); return; }
           if (action === "clear-log") { reply(res, 200, await service.clearLog()); return; }
         }

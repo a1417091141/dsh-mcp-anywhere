@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export const APP = { name: "dsh-mcp-anywhere", version: "1.1.0" };
+export const APP = { name: "dsh-mcp-anywhere", version: "1.1.1" };
 
 const STATE_DIR = process.env.DSH_MCP_STATE_DIR || join(homedir(), ".dsh", "dsh-mcp-anywhere");
 

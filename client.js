@@ -412,6 +412,20 @@ window.__ModuleLoader__.load({
         ),
 
         h('div', { style: css.divider }),
+        h('div', { style: css.block },
+          h('div', { style: css.row },
+            h('span', { style: css.label }, '版本更新'),
+            h('span', { style: css.meta }, '当前 v' + (status.update ? status.update.current : '?')),
+            status.update && status.update.latest ? h('span', { style: css.meta }, '最新 v' + status.update.latest) : null,
+            h('button', { style: css.button(false, false), disabled: busy, onClick: () => run('检查更新', () => post('/check-update', {})) }, '检查更新'),
+            status.update && status.update.available ? h('button', { style: css.button(true, false), disabled: busy, onClick: () => run('更新', () => post('/apply-update', {})) }, '更新到 v' + status.update.latest) : null,
+          ),
+          h('div', { style: css.hint }, status.update && status.update.available
+            ? '有新版本。点「更新」后会自动下载、替换文件并重启网关和 DSH，界面会断开一会儿，然后自动回来。'
+            : '从 GitHub Releases 检查新版本。' + (status.update && status.update.checkedAt ? '上次检查：' + fmtTime(status.update.checkedAt) + '。' : '')),
+        ),
+
+        h('div', { style: css.divider }),
         h('div', { style: { ...css.hint, textAlign: 'center' } },
           'GitHub 仓库：',
           h('a', { href: 'https://github.com/a1417091141/dsh-mcp-anywhere', target: '_blank', rel: 'noreferrer', style: { color: 'inherit' } }, 'github.com/a1417091141/dsh-mcp-anywhere'),
