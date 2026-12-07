@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-mcp-anywhere',
+  id: 'dsh-mcp-anywhere',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -7,7 +7,7 @@ window.__ModuleLoader__.load({
 
     const BASE = '/gateway-control';
     const KEY_HEADER = 'x-gateway-control';
-    const BUNDLE = '@local/dsh-mcp-anywhere';
+    const BUNDLE = 'dsh-mcp-anywhere';
     const ROW = 'mcp-anywhere';
 
     async function call(path, init) {

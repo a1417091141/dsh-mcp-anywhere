@@ -8,7 +8,7 @@
 # own cordis.patch.yml between the dsh-mcp-anywhere markers.
 - insert:
     - id: dsh-mcp-anywhere
-      name: "@local/dsh-mcp-anywhere"
+      name: "dsh-mcp-anywhere"
 
     - id: dsh-mcp-anywhere-bridge
       name: "@deepseek-ai/dsh-mcp-client"

@@ -23,6 +23,16 @@
 
 令牌会自动生成，保存在 `%USERPROFILE%\.dsh\dsh-mcp-anywhere\token.txt`，也可以在插件面板里查看和修改。
 
+## 截图
+
+![MCP 网关设置面板](docs/images/panel.png)
+
+MCP 网关设置面板：运行状态、连接者、工具开关和版本更新都在这一页。
+
+![DSH 插件页](docs/images/plugin-page.png)
+
+DSH 插件页里的插件介绍与管理面板，装好后直接在这里启动网关。
+
 ## 管理面板
 
 同一套面板有三个入口，功能完全一样：

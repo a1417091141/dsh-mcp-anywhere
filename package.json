@@ -1,7 +1,6 @@
 {
-  "name": "@local/dsh-mcp-anywhere",
-  "version": "1.1.1",
-  "private": true,
+  "name": "dsh-mcp-anywhere",
+  "version": "1.1.2",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -17,7 +16,8 @@
     "src",
     "locale/*.json",
     "docs",
-    "icon.svg"
+    "icon.svg",
+    "server"
   ],
   "dsh": {
     "bundle": {

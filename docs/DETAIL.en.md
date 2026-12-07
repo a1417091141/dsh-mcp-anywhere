@@ -12,6 +12,16 @@ The same management panel appears in three places:
 - The **MCP Gateway** section in DSH's Settings page
 - This plugin's configuration section on the Plugins page
 
+## Screenshots
+
+![MCP gateway settings panel](images/panel.png)
+
+The MCP gateway panel: status, connections, tool toggles and version updates in one place.
+
+![DSH plugin page](images/plugin-page.png)
+
+The plugin's intro and panel on the DSH Plugins page, where the gateway is started.
+
 ## What it does
 
 - **Status** — running or stopped, the listening port, the process id, the gateway version, the tool count, uptime, and the current token (masked; copying copies the full value).
