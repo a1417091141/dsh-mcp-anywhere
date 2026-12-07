@@ -1,3 +1,5 @@
 node_modules/
 *.bak-*
 *.bak
+CHANGELOG.md
+docs/RELEASING.md
