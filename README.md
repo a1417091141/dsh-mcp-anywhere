@@ -18,7 +18,7 @@
 ## 安装
 
 1. 把整个 `dsh-mcp-anywhere` 文件夹放到任意位置（路径随意，插件会自动找到自带的 `server`）
-2. 打开 DeepSeek Harness：插件 → 添加插件 → 选择这个文件夹
+2. 打开 DeepSeek Harness：插件 → 添加插件 → 选择这个文件夹；也可以在这一页直接填 GitHub 仓库地址 `https://github.com/a1417091141/dsh-mcp-anywhere` 在线安装，网关服务用到的依赖会由 DSH 一并装好
 3. 重启一次 DSH，在插件面板里点“启动网关”
 
 令牌会自动生成，保存在 `%USERPROFILE%\.dsh\dsh-mcp-anywhere\token.txt`，也可以在插件面板里查看和修改。
