@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "网关开关",
+    "title": "MCP Anywhere 网关",
     "description": "启停对外暴露本机的 MCP 网关，并可自行设置 token。",
     "detail": "docs/DETAIL.md"
   }

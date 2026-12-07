@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-gateway-control',
+  id: '@local/dsh-mcp-anywhere',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -7,8 +7,8 @@ window.__ModuleLoader__.load({
 
     const BASE = '/gateway-control';
     const KEY_HEADER = 'x-gateway-control';
-    const BUNDLE = '@local/dsh-gateway-control';
-    const ROW = 'gateway-control';
+    const BUNDLE = '@local/dsh-mcp-anywhere';
+    const ROW = 'mcp-anywhere';
 
     async function call(path, init) {
       const response = await fetch(BASE + path, { cache: 'no-store', ...init });
@@ -469,14 +469,14 @@ window.__ModuleLoader__.load({
         // Header: one chip that opens the panel.
         ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
           name: 'conversation.session.header.utilities',
-          id: 'gateway-control-chip',
+          id: 'mcp-anywhere-chip',
           order: 40,
         }, HeaderEntry));
 
         // Settings page: the same panel as its own section.
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
-          id: 'gateway-control',
+          id: 'mcp-anywhere',
           order: 40,
           label: () => 'MCP 网关',
         }, (props) => h(Settings, props)));

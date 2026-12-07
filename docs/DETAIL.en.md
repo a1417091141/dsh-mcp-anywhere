@@ -40,7 +40,7 @@ The same operations are available to the agent as `gateway_status`, `gateway_con
 
 | Item | Path |
 |---|---|
-| State directory | `%USERPROFILE%\.dsh\dsh-mcp-gateway\` |
+| State directory | `%USERPROFILE%\.dsh\dsh-mcp-anywhere\` |
 | Token | `token.txt` in the state directory |
 | Panel settings | `settings.json` in the state directory |
 | Gateway process id | `gateway.pid` in the state directory |

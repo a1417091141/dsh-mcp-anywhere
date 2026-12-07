@@ -2,7 +2,7 @@ import { GatewayControl } from "./src/service.js";
 import { registerRoutes } from "./src/routes.js";
 import { registerTools } from "./src/tools.js";
 
-export const name = "gateway-control";
+export const name = "mcp-anywhere";
 
 /**
  * Mount the control service, its Web route and its agent tools for one config.

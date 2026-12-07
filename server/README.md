@@ -1,4 +1,4 @@
-# dsh-mcp-gateway（服务本体）
+# dsh-mcp-anywhere（服务本体）
 
 把本机暴露成可通过网络连接的 MCP 服务：**获取数据（读文件、列目录、搜索）+ 修改内容（写文件、移动、复制、删除、压缩解压）+ 执行命令 + 桌面控制（截图、键鼠、窗口、界面结构树）**。驱动本机 DSH 的 `dsh_run` 是可选加分项，不依赖本机模型也能正常工作。
 
@@ -45,7 +45,7 @@ powershell -File start-gateway.ps1 # 后台运行 + 放行防火墙（需管理�
 
 ## 状态目录
 
-运行状态都放在 `%USERPROFILE%\.dsh\dsh-mcp-gateway\`，不写进安装目录：
+运行状态都放在 `%USERPROFILE%\.dsh\dsh-mcp-anywhere\`，不写进安装目录：
 
 - `token.txt`：当前令牌
 - `settings.json`：面板里改的网关设置

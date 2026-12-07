@@ -5,7 +5,7 @@ const config = loadConfig();
 const app = createApp(config);
 const listener = app.listen(config.port, config.host, () => {
   const line = [
-    "dsh-mcp-gateway up",
+    "dsh-mcp-anywhere up",
     "  url    http://" + config.host + ":" + config.port + "/mcp",
     "  token  " + config.token + "  (" + config.tokenSource + ")",
     "  root   " + config.root,

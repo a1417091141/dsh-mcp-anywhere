@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
  * and a human all agree on where the token and pid file live. Paths are
  * resolved lazily: a caller may set the env var after importing this module.
  */
-export const stateDir = () => process.env.DSH_MCP_STATE_DIR || join(homedir(), ".dsh", "dsh-mcp-gateway");
+export const stateDir = () => process.env.DSH_MCP_STATE_DIR || join(homedir(), ".dsh", "dsh-mcp-anywhere");
 export const tokenFile = () => join(stateDir(), "token.txt");
 export const pidFile = () => join(stateDir(), "gateway.pid");
 export const DEFAULT_PORT = Number(process.env.DSH_MCP_PORT || 8787);
@@ -43,13 +43,13 @@ export function writeToken(token) {
 }
 
 
-const BRIDGE_START = "# >>> dsh-mcp-gateway:";
-const BRIDGE_END = "# <<< dsh-mcp-gateway <<<";
+const BRIDGE_START = "# >>> dsh-mcp-anywhere:";
+const BRIDGE_END = "# <<< dsh-mcp-anywhere <<<";
 function bridgeBlock(token) {
   const esc = String(token).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   return [
-    "# >>> dsh-mcp-gateway: bridge to the local gateway (machine written) >>>",
-    "- id: dsh-gateway-bridge",
+    "# >>> dsh-mcp-anywhere: bridge to the local gateway (machine written) >>>",
+    "- id: dsh-mcp-anywhere-bridge",
     "  disabled: false",
     "  config:",
     "    serverName: gateway",
@@ -59,11 +59,11 @@ function bridgeBlock(token) {
     "    toolCallTimeoutMs: 120000",
     "    failOnStartupError: false",
     "    reconnect: { enabled: true, initialDelayMs: 500, maxDelayMs: 30000, maxAttempts: 10 }",
-    "# <<< dsh-mcp-gateway <<<",
+    "# <<< dsh-mcp-anywhere <<<",
   ].join("\n");
 }
 
-/** Keep the profile patch layer's dsh-gateway-bridge override row carrying the
+/** Keep the profile patch layer's dsh-mcp-anywhere-bridge override row carrying the
  *  current token, so DSH sessions keep connecting after a token rotation.
  *  Targets any profile whose cordis.patch.yml already holds the marked block;
  *  falls back to the desktop profile. Best effort: never throws. */

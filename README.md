@@ -1,4 +1,4 @@
-# dsh-gateway：DSH 远程控制网关插件
+# dsh-mcp-anywhere：DSH 远程控制网关插件
 
 给 DeepSeek Harness（DSH）用的插件 + MCP 网关服务。装好后，外部 MCP 客户端可以通过网络连接这台 Windows 电脑：读写文件、执行命令、派活给 DSH，另外还有完整的桌面控制（看屏幕、动鼠标键盘、操作窗口和剪贴板、读界面结构树），共 37 个工具。
 
@@ -17,11 +17,11 @@
 
 ## 安装
 
-1. 把整个 `dsh-gateway` 文件夹放到任意位置（路径随意，插件会自动找到自带的 `server`）
+1. 把整个 `dsh-mcp-anywhere` 文件夹放到任意位置（路径随意，插件会自动找到自带的 `server`）
 2. 打开 DeepSeek Harness：插件 → 添加插件 → 选择这个文件夹
 3. 重启一次 DSH，在插件面板里点“启动网关”
 
-令牌会自动生成，保存在 `%USERPROFILE%\.dsh\dsh-mcp-gateway\token.txt`，也可以在插件面板里查看和修改。
+令牌会自动生成，保存在 `%USERPROFILE%\.dsh\dsh-mcp-anywhere\token.txt`，也可以在插件面板里查看和修改。
 
 ## 管理面板
 
@@ -78,6 +78,6 @@
 ## 常见问题
 
 - 截图失败或黑屏：多半是屏幕锁了，解锁后重试
-- 插件面板里网关目录不对：面板设置里可以改；或者删掉 `%USERPROFILE%\.dsh\dsh-mcp-gateway\settings.json` 恢复默认
+- 插件面板里网关目录不对：面板设置里可以改；或者删掉 `%USERPROFILE%\.dsh\dsh-mcp-anywhere\settings.json` 恢复默认
 - DSH 会话里看不到 `mcp__gateway__` 工具：重启一次 DSH；还不行就检查插件是否启用
 - DSH 装在非默认盘：网关由插件启动时会自动按宿主程序的位置定位 DSH，一般不用管

@@ -50,7 +50,7 @@
 
 | 内容 | 路径 |
 |---|---|
-| 状态目录 | `%USERPROFILE%\.dsh\dsh-mcp-gateway\` |
+| 状态目录 | `%USERPROFILE%\.dsh\dsh-mcp-anywhere\` |
 | 令牌 | 状态目录下的 `token.txt` |
 | 面板设置 | 状态目录下的 `settings.json` |
 | 网关进程号 | 状态目录下的 `gateway.pid` |
