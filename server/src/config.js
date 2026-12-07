@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export const APP = { name: "dsh-mcp-anywhere", version: "1.3.1" };
+export const APP = { name: "dsh-mcp-anywhere", version: "1.4.0" };
 
 const STATE_DIR = process.env.DSH_MCP_STATE_DIR || join(homedir(), ".dsh", "dsh-mcp-anywhere");
 
@@ -35,6 +35,8 @@ export function loadConfig() {
     port: Number(process.env.DSH_MCP_PORT || 8787),
     token,
     tokenSource: source,
+    /** High-risk tool policy from the panel: allow | prompt | deny (null = keep the persisted/live value). */
+    dangerPolicy: process.env.DSH_MCP_DANGER_POLICY || null,
     tokenFile: join(STATE_DIR, "token.txt"),
     stateDir: ensureStateDir(),
     /** Working directory for relative paths and shell commands. */

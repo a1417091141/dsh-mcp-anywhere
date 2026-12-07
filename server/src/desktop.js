@@ -354,21 +354,26 @@ $screens = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { @{ dev
     {
       title: "Take a screenshot",
       description:
-        "Capture the screen (or one region) and return it as a PNG image. Coordinates are virtual-screen pixels; omit them for the full screen. maxWidth downscales wide captures.",
+        "Capture the screen (or one region) and return it as an image. Coordinates are virtual-screen pixels; omit them for the full screen. maxWidth downscales wide captures; scale shrinks by a factor; format jpeg (with quality) is far smaller than png for full-screen captures.",
       inputSchema: {
         x: z.number().int().optional(),
         y: z.number().int().optional(),
         width: z.number().int().min(1).max(16384).optional(),
         height: z.number().int().min(1).max(16384).optional(),
         maxWidth: z.number().int().min(16).max(7680).optional().describe("Downscale if wider than this (default 1600)"),
+        scale: z.number().min(0.05).max(1).optional().describe("Shrink by this factor after capture, e.g. 0.5 halves both dimensions"),
+        format: z.enum(["png", "jpeg"]).optional().describe("Image format (default png)"),
+        quality: z.number().int().min(1).max(100).optional().describe("JPEG quality (default 80)"),
       },
     },
-    async ({ x, y, width, height, maxWidth }) => {
+    async ({ x, y, width, height, maxWidth, scale, format, quality }) => {
       try {
         const region = [x, y, width, height].filter((v) => v !== undefined).length;
         if (region !== 0 && region !== 4) throw new Error("region needs all of x, y, width and height");
-        const outPath = join(tmpdir(), "dsk-shot-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + ".png");
-        const env = { DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1600) };
+        const fmt = format === "jpeg" ? "jpeg" : "png";
+        const outPath = join(tmpdir(), "dsk-shot-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + "." + fmt);
+        const env = { DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1600), DSK_FMT: fmt, DSK_QUALITY: String(quality ?? 80) };
+        if (scale) env.DSK_SCALE = String(scale);
         if (region === 4) { env.DSK_X = String(x); env.DSK_Y = String(y); env.DSK_W = String(width); env.DSK_H = String(height); }
         const out = await runPs(config, `
 $ErrorActionPreference = 'Stop'
@@ -390,7 +395,25 @@ if ($maxw -gt 0 -and $bmp.Width -gt $maxw) {
   $g2.DrawImage($bmp, 0, 0, $maxw, $nh)
   $g2.Dispose(); $bmp.Dispose(); $bmp = $small
 }
-$bmp.Save($env:DSK_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+if ($env:DSK_SCALE) {
+  $sf = [double]$env:DSK_SCALE
+  if ($sf -gt 0 -and $sf -lt 1) {
+    $nw = [Math]::Max(1, [int]($bmp.Width * $sf)); $nh = [Math]::Max(1, [int]($bmp.Height * $sf))
+    $small = New-Object System.Drawing.Bitmap($nw, $nh)
+    $g2 = [System.Drawing.Graphics]::FromImage($small)
+    $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g2.DrawImage($bmp, 0, 0, $nw, $nh)
+    $g2.Dispose(); $bmp.Dispose(); $bmp = $small
+  }
+}
+if ($env:DSK_FMT -eq 'jpeg') {
+  $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
+  $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
+  $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]([int]$env:DSK_QUALITY))
+  $bmp.Save($env:DSK_OUT, $codec, $ep)
+} else {
+  $bmp.Save($env:DSK_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+}
 $info = @{ width = $bmp.Width; height = $bmp.Height; virtualWidth = $vs.Width; virtualHeight = $vs.Height }
 $bmp.Dispose()
 Write-Output ($info | ConvertTo-Json -Compress)
@@ -400,8 +423,8 @@ Write-Output ($info | ConvertTo-Json -Compress)
         await unlink(outPath).catch(() => {});
         return {
           content: [
-            { type: "image", data: buf.toString("base64"), mimeType: "image/png" },
-            { type: "text", text: JSON.stringify({ ...info, bytes: buf.length }) },
+            { type: "image", data: buf.toString("base64"), mimeType: fmt === "jpeg" ? "image/jpeg" : "image/png" },
+            { type: "text", text: JSON.stringify({ ...info, bytes: buf.length, format: fmt }) },
           ],
         };
       } catch (e) { return failure(e); }
@@ -723,15 +746,19 @@ Write-Output 'ok'
     "screenshot_window",
     {
       title: "Screenshot one window",
-      description: "Bring a window to the front and capture its rectangle as a PNG image. Find the window by title substring (see list_windows).",
+      description: "Bring a window to the front and capture its rectangle as an image. Find the window by title substring (see list_windows). scale shrinks by a factor; format jpeg (with quality) is far smaller than png.",
       inputSchema: {
         title: z.string(),
         maxWidth: z.number().int().min(16).max(7680).optional().describe("Downscale if wider than this (default 1600)"),
+        scale: z.number().min(0.05).max(1).optional().describe("Shrink by this factor after capture, e.g. 0.5 halves both dimensions"),
+        format: z.enum(["png", "jpeg"]).optional().describe("Image format (default png)"),
+        quality: z.number().int().min(1).max(100).optional().describe("JPEG quality (default 80)"),
       },
     },
-    async ({ title, maxWidth }) => {
+    async ({ title, maxWidth, scale, format, quality }) => {
       try {
-        const outPath = join(tmpdir(), "dsk-win-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + ".png");
+        const fmt = format === "jpeg" ? "jpeg" : "png";
+        const outPath = join(tmpdir(), "dsk-win-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + "." + fmt);
         const out = await runPs(config, CS_PRELUDE + `
 $p = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like ("*" + $env:DSK_TITLE + "*") } | Select-Object -First 1
 if (-not $p) { throw "window not found: " + $env:DSK_TITLE }
@@ -756,18 +783,36 @@ if ($maxw -gt 0 -and $bmp.Width -gt $maxw) {
   $g2.DrawImage($bmp, 0, 0, $maxw, $nh)
   $g2.Dispose(); $bmp.Dispose(); $bmp = $small
 }
-$bmp.Save($env:DSK_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+if ($env:DSK_SCALE) {
+  $sf = [double]$env:DSK_SCALE
+  if ($sf -gt 0 -and $sf -lt 1) {
+    $nw = [Math]::Max(1, [int]($bmp.Width * $sf)); $nh = [Math]::Max(1, [int]($bmp.Height * $sf))
+    $small = New-Object System.Drawing.Bitmap($nw, $nh)
+    $g2 = [System.Drawing.Graphics]::FromImage($small)
+    $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g2.DrawImage($bmp, 0, 0, $nw, $nh)
+    $g2.Dispose(); $bmp.Dispose(); $bmp = $small
+  }
+}
+if ($env:DSK_FMT -eq 'jpeg') {
+  $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
+  $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
+  $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]([int]$env:DSK_QUALITY))
+  $bmp.Save($env:DSK_OUT, $codec, $ep)
+} else {
+  $bmp.Save($env:DSK_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+}
 $info = @{ title = $p.MainWindowTitle; handle = $h; x = $x; y = $y; width = $w; height = $hh; imageWidth = $bmp.Width; imageHeight = $bmp.Height }
 $bmp.Dispose()
 Write-Output ($info | ConvertTo-Json -Compress)
-`, { ...csEnv(), DSK_TITLE: title, DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1600) });
+`, { ...csEnv(), DSK_TITLE: title, DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1600), DSK_FMT: fmt, DSK_QUALITY: String(quality ?? 80), ...(scale ? { DSK_SCALE: String(scale) } : {}) });
         const info = parseJson(out, {});
         const buf = await readFile(outPath);
         await unlink(outPath).catch(() => {});
         return {
           content: [
-            { type: "image", data: buf.toString("base64"), mimeType: "image/png" },
-            { type: "text", text: JSON.stringify({ ...info, bytes: buf.length }) },
+            { type: "image", data: buf.toString("base64"), mimeType: fmt === "jpeg" ? "image/jpeg" : "image/png" },
+            { type: "text", text: JSON.stringify({ ...info, bytes: buf.length, format: fmt }) },
           ],
         };
       } catch (e) { return failure(e); }

@@ -23,6 +23,8 @@ export const DEFAULTS = {
   browserFresh: false,
   /** Drive the browser from a clone of the user's everyday browser profile. */
   browserDailyProfile: false,
+  /** How high-risk tools are gated: allow | prompt (panel approval) | deny. */
+  dangerPolicy: "allow",
 };
 
 const LIMITS = {
@@ -68,6 +70,11 @@ export function normalize(patch = {}) {
   if (patch.browserHeadless !== undefined) next.browserHeadless = Boolean(patch.browserHeadless);
   if (patch.browserFresh !== undefined) next.browserFresh = Boolean(patch.browserFresh);
   if (patch.browserDailyProfile !== undefined) next.browserDailyProfile = Boolean(patch.browserDailyProfile);
+  if (patch.dangerPolicy !== undefined) {
+    const p = String(patch.dangerPolicy).trim().toLowerCase();
+    if (!["allow", "prompt", "deny"].includes(p)) throw new Error("未知高危策略: " + p);
+    next.dangerPolicy = p;
+  }
   return next;
 }
 

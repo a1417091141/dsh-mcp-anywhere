@@ -35,6 +35,8 @@ async function fetchConnections(port) {
       authFailTotal: calls.authFailTotal || 0,
       fullLogBytes: calls.fullLogBytes ?? null,
       lazyTools: calls.lazyTools ?? true,
+      dangerPolicy: calls.dangerPolicy ?? null,
+      approvals: calls.approvals || [],
     };
   } catch { return null; }
 }
@@ -48,9 +50,14 @@ export class GatewayControl {
     return loadSettings();
   }
 
-  /** Persist a settings patch; the caller decides when to restart. */
-  updateSettings(patch) {
+  /** Persist a settings patch; the caller decides when to restart.
+   * The danger policy is the exception: it is pushed to the running
+   * gateway immediately, no restart needed. */
+  async updateSettings(patch) {
     const next = saveSettings(patch);
+    if (patch && patch.dangerPolicy !== undefined) {
+      try { await this.setDangerPolicy(next.dangerPolicy); } catch { /* gateway stopped: the launch env applies it next start */ }
+    }
     return { settings: next, restartRequired: true };
   }
 
@@ -75,7 +82,7 @@ export class GatewayControl {
   applyUpdate() { return applyUpdateNow(); }
   start() {
     const settings = this.settings();
-    return startGateway({ dir: settings.dir, port: settings.port, host: settings.host, timeoutMs: settings.timeoutMs, maxBytes: settings.maxBytes, browserExe: settings.browserExe, browserHeadless: settings.browserHeadless, browserFresh: settings.browserFresh, browserDailyProfile: settings.browserDailyProfile });
+    return startGateway({ dir: settings.dir, port: settings.port, host: settings.host, timeoutMs: settings.timeoutMs, maxBytes: settings.maxBytes, browserExe: settings.browserExe, browserHeadless: settings.browserHeadless, browserFresh: settings.browserFresh, browserDailyProfile: settings.browserDailyProfile, dangerPolicy: settings.dangerPolicy });
   }
 
   stop() {
@@ -113,6 +120,44 @@ export class GatewayControl {
     const r = await fetch("http://127.0.0.1:" + settings.port + "/tools/lazy", { method: "POST", headers: { Authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify({ enabled: Boolean(enabled) }), signal: AbortSignal.timeout(3000) });
     if (!r.ok) throw new Error("切换惰性工具失败：HTTP " + r.status);
     return r.json().catch(() => ({ ok: true }));
+  }
+
+  /** Set the high-risk policy on the running gateway (it persists it too). */
+  async setDangerPolicy(policy) {
+    const settings = this.settings();
+    const token = readToken();
+    if (!token) throw new Error("网关令牌不存在");
+    const r = await fetch("http://127.0.0.1:" + settings.port + "/danger-policy", { method: "POST", headers: { Authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify({ policy }), signal: AbortSignal.timeout(3000) });
+    if (!r.ok) throw new Error("设置高危策略失败：HTTP " + r.status);
+    return r.json().catch(() => ({ ok: true }));
+  }
+
+  /** The owner's allow/deny decision on one parked high-risk call. */
+  async decideApproval(id, allow) {
+    const settings = this.settings();
+    const token = readToken();
+    if (!id) throw new Error("缺少批准 id");
+    if (!token) throw new Error("网关令牌不存在");
+    const r = await fetch("http://127.0.0.1:" + settings.port + "/approvals/" + encodeURIComponent(id), { method: "POST", headers: { Authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify({ allow: Boolean(allow) }), signal: AbortSignal.timeout(3000) });
+    if (r.status === 404) throw new Error("这条请求已不存在（可能已超时或已被处理）");
+    if (!r.ok) throw new Error("提交批准失败：HTTP " + r.status);
+    return { decided: id, allow: Boolean(allow) };
+  }
+
+  /** Recent full-log entries, parsed for the panel's readable log view. */
+  async fullLogEntries(limit) {
+    const settings = this.settings();
+    const token = readToken();
+    if (!token) throw new Error("网关令牌不存在");
+    const r = await fetch("http://127.0.0.1:" + settings.port + "/full-log", { headers: { Authorization: "Bearer " + token }, signal: AbortSignal.timeout(5000) });
+    if (!r.ok) throw new Error("读取完整日志失败：HTTP " + r.status);
+    const j = await r.json().catch(() => null);
+    const lines = String(j?.content || "").split("\n").filter(Boolean);
+    const want = Math.min(Math.max(Number(limit) || 150, 1), 500);
+    const entries = [];
+    for (const line of lines.slice(-want)) { try { entries.push(JSON.parse(line)); } catch {} }
+    entries.reverse();
+    return { entries, totalLines: j?.lines ?? lines.length, size: j?.size ?? 0 };
   }
 
   /** Open the complete call log file on this PC with its default app. */
@@ -186,6 +231,6 @@ export class GatewayControl {
   async restart() {
     const settings = this.settings();
     await stopGateway(settings.port);
-    return startGateway({ dir: settings.dir, port: settings.port, host: settings.host, timeoutMs: settings.timeoutMs, maxBytes: settings.maxBytes, browserExe: settings.browserExe, browserHeadless: settings.browserHeadless, browserFresh: settings.browserFresh, browserDailyProfile: settings.browserDailyProfile });
+    return startGateway({ dir: settings.dir, port: settings.port, host: settings.host, timeoutMs: settings.timeoutMs, maxBytes: settings.maxBytes, browserExe: settings.browserExe, browserHeadless: settings.browserHeadless, browserFresh: settings.browserFresh, browserDailyProfile: settings.browserDailyProfile, dangerPolicy: settings.dangerPolicy });
   }
 }

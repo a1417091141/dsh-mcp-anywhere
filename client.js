@@ -162,6 +162,8 @@ window.__ModuleLoader__.load({
       const [showTools, setShowTools] = useState(false);
       const [showHistory, setShowHistory] = useState(false);
       const [showSec, setShowSec] = useState(false);
+      const [showLog, setShowLog] = useState(false);
+      const [logEntries, setLogEntries] = useState(null);
       const [openClient, setOpenClient] = useState(null);
       const [revealed, setRevealed] = useState('');
       const [edited, setEdited] = useState(null);
@@ -196,6 +198,7 @@ window.__ModuleLoader__.load({
         browserHeadless: Boolean(status.settings.browserHeadless),
         browserFresh: Boolean(status.settings.browserFresh),
         browserDailyProfile: Boolean(status.settings.browserDailyProfile),
+        dangerPolicy: status.settings.dangerPolicy || 'allow',
       };
       const setDraft = setEdited;
       const detectedBrowsers = status.browsers || [{ id: 'edge', name: 'Microsoft Edge' }, { id: 'chrome', name: 'Google Chrome' }];
@@ -228,7 +231,7 @@ window.__ModuleLoader__.load({
       const secList = (conn && conn.authFails) || [];
       const fmtBytes = (n) => (n == null ? '' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB');
       const fmtDay = (iso) => { try { return new Date(iso).toLocaleString(); } catch { return ''; } };
-      const TOOL_ZH = { sys_info: '系统信息', list_dir: '列出目录', read_text: '读取文件', write_text: '写入文件', stat_path: '查看路径信息', search_text: '搜索文本', move_path: '移动或重命名', copy_path: '复制文件', delete_path: '删除文件', shell: '执行命令', dsh_run: '运行 DSH 任务', dsh_sessions: 'DSH 会话列表', screen_info: '屏幕信息', screenshot: '截屏', mouse_move: '移动鼠标', mouse_click: '点击鼠标', mouse_drag: '拖动鼠标', mouse_scroll: '滚动鼠标', type_text: '输入文字', key_press: '按键', list_windows: '窗口列表', focus_window: '聚焦窗口', open_app: '打开应用', list_processes: '进程列表', kill_process: '结束进程', clipboard_get: '读取剪贴板', clipboard_set: '写入剪贴板', screenshot_window: '窗口截图', find_on_screen: '屏幕找字', window_control: '窗口管理', notify: '弹窗提醒', wait: '等待', find_files: '按名找文件', file_hash: '文件哈希', zip_compress: '压缩', zip_extract: '解压', ui_tree: '界面结构树', browser_launch: '启动浏览器', browser_pages: '浏览器页面', browser_navigate: '页面导航', browser_read: '读取页面', browser_click: '点击元素', browser_fill: '填写表单', browser_keys: '页面按键', browser_eval: '页面执行脚本', browser_screenshot: '页面截图', browser_wait: '等待页面', browser_upload: '上传文件', browser_downloads: '下载管理', find_color: '屏幕找色', find_image: '屏幕找图', gateway_tools: '展开工具入口' };
+      const TOOL_ZH = { sys_info: '系统信息', list_dir: '列出目录', read_text: '读取文件', write_text: '写入文件', stat_path: '查看路径信息', search_text: '搜索文本', move_path: '移动或重命名', copy_path: '复制文件', delete_path: '删除文件', shell: '执行命令', dsh_run: '运行 DSH 任务', dsh_sessions: 'DSH 会话列表', screen_info: '屏幕信息', screenshot: '截屏', mouse_move: '移动鼠标', mouse_click: '点击鼠标', mouse_drag: '拖动鼠标', mouse_scroll: '滚动鼠标', type_text: '输入文字', key_press: '按键', list_windows: '窗口列表', focus_window: '聚焦窗口', open_app: '打开应用', list_processes: '进程列表', kill_process: '结束进程', clipboard_get: '读取剪贴板', clipboard_set: '写入剪贴板', screenshot_window: '窗口截图', find_on_screen: '屏幕找字', window_control: '窗口管理', notify: '弹窗提醒', wait: '等待', find_files: '按名找文件', file_hash: '文件哈希', zip_compress: '压缩', zip_extract: '解压', ui_tree: '界面结构树', browser_launch: '启动浏览器', browser_pages: '浏览器页面', browser_navigate: '页面导航', browser_read: '读取页面', browser_click: '点击元素', browser_fill: '填写表单', browser_keys: '页面按键', browser_eval: '页面执行脚本', browser_screenshot: '页面截图', browser_wait: '等待页面', browser_upload: '上传文件', browser_downloads: '下载管理', browser_pdf: '导出PDF', browser_network: '网络记录', browser_cookies: 'Cookie查看', browser_hover: '悬停元素', browser_drag: '页面拖拽', browser_emulate: '设备模拟', find_color: '屏幕找色', find_image: '屏幕找图', gateway_tools: '展开工具入口' };
       const maskToken = (t) => (!t || t.length <= 12 ? t : t.slice(0, 6) + '*'.repeat(t.length - 10) + t.slice(-4));
       const fmtTime = (iso) => { try { return new Date(iso).toLocaleTimeString(); } catch { return ''; } };
       const fmtDur = (sec) => { if (sec == null) return ''; const hh = Math.floor(sec / 3600); const mm = Math.floor((sec % 3600) / 60); const ss = Math.floor(sec % 60); return hh ? hh + '小时' + mm + '分' : mm ? mm + '分' + ss + '秒' : ss + '秒'; };
@@ -255,6 +258,22 @@ window.__ModuleLoader__.load({
           h('button', { style: css.button(false, false), disabled: busy, onClick: () => run('刷新', () => refresh()) }, '刷新'),
         ),
 
+        conn && conn.approvals && conn.approvals.length ? h('div', { style: { ...css.block, border: '1px solid #d92d20', borderRadius: 8, padding: 10 } },
+          h('div', { style: { fontWeight: 700, color: '#d92d20' } }, '⚠ 高危操作等待批准（' + conn.approvals.length + '）'),
+          conn.approvals.map((a) => h('div', { key: a.id, style: css.block },
+            h('div', { style: css.row },
+              h('span', { style: { fontWeight: 600 } }, (TOOL_ZH[a.tool] || a.tool) + ' · ' + a.tool),
+              h('span', { style: css.meta }, fmtTime(a.at)),
+            ),
+            h('div', { style: { ...css.hint, whiteSpace: 'pre-wrap', wordBreak: 'break-all' } }, a.detail || ''),
+            h('div', { style: css.row },
+              h('button', { style: css.button(true, false), disabled: busy, onClick: () => run('批准', () => post('/approve', { id: a.id, allow: true })) }, '允许执行'),
+              h('button', { style: css.button(true, true), disabled: busy, onClick: () => run('拒绝', () => post('/approve', { id: a.id, allow: false })) }, '拒绝'),
+            ),
+          )),
+          h('div', { style: css.hint }, '批准前调用方会一直等待，最长 90 秒，超时自动拒绝。'),
+        ) : null,
+
         h('div', { style: css.divider }),
         h('div', { style: css.block },
           h('div', { style: css.label }, '对外地址'),
@@ -262,6 +281,8 @@ window.__ModuleLoader__.load({
           endpoints && endpoints.public
             ? h(Copyable, { label: '外网地址', value: endpoints.public, mono: true })
             : h('div', { style: css.hint }, '未探测到公网地址；可在下方「公网地址」手动填写。'),
+          endpoints && endpoints.ipv6 && endpoints.ipv6.length ? endpoints.ipv6.map((u, i) => h(Copyable, { key: u, label: 'IPv6 地址' + (endpoints.ipv6.length > 1 ? ' ' + (i + 1) : ''), value: u, mono: true })) : null,
+          endpoints && endpoints.ipv6 && endpoints.ipv6.length ? h('div', { style: css.hint }, 'IPv6 地址由运营商和路由器分配，重新拨号或过一段时间可能会变，连不上时回这里复制最新地址。') : null,
           h('div', { style: css.row },
             h('button', { style: css.button(false, false), disabled: busy, onClick: () => run('外网自检', async () => { setTestResult(await post('/selftest', {})); }) }, '自检外网连通'),
             testResult ? h('span', { style: css.meta }, '本机 ' + (testResult.local && testResult.local.ok ? '通' : '不通') + ' · 外网 ' + (testResult.public ? (testResult.public.ok ? '通 ' + testResult.public.ms + 'ms' : '不通') : '无公网地址')) : null,
@@ -303,6 +324,14 @@ window.__ModuleLoader__.load({
             h('span', { style: { ...css.label, minWidth: 96 } }, '开机自启'),
             h('input', { type: 'checkbox', checked: draft.autostart, onChange: (e) => setDraft({ ...draft, autostart: e.target.checked }) }),
           ),
+          h('div', { style: css.field },
+            h('span', { style: { ...css.label, minWidth: 96 } }, '高危操作'),
+            [['allow', '全部允许'], ['prompt', '弹窗确认'], ['deny', '全部禁止']].map(([v, label]) => h('label', { key: v, style: { display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' } },
+              h('input', { type: 'radio', name: 'dangerPolicy', checked: draft.dangerPolicy === v, onChange: () => setDraft({ ...draft, dangerPolicy: v }) }),
+              label,
+            )),
+          ),
+          h('div', { style: css.hint }, '高危操作指：执行命令、删除/写入/移动文件、结束进程、运行 DSH 任务、页面执行脚本。选「弹窗确认」时这类调用会先弹窗显示具体内容，点允许才执行（90 秒不批自动拒绝）；选「全部禁止」则直接拒绝。当前网关策略：' + (conn && conn.dangerPolicy ? conn.dangerPolicy : '未知') + '。保存后立即对运行中的网关生效，无需重启。'),
           h('div', { style: css.label }, '浏览器设置'),
           h('div', { style: css.field },
             h('span', { style: { ...css.label, minWidth: 96 } }, '默认浏览器'),
@@ -324,7 +353,7 @@ window.__ModuleLoader__.load({
           h('div', { style: css.row },
             h('button', { style: css.button(true, false), disabled: busy, onClick: () => run('保存设置', () => post('/settings', {
               port: Number(draft.port), host: draft.host, timeoutMs: Number(draft.timeoutMs),
-              maxBytes: Number(draft.maxBytes), publicHost: draft.publicHost, dir: draft.dir, autostart: draft.autostart, browserExe: draft.browserExe, browserHeadless: draft.browserHeadless, browserFresh: draft.browserFresh, browserDailyProfile: draft.browserDailyProfile,
+              maxBytes: Number(draft.maxBytes), publicHost: draft.publicHost, dir: draft.dir, autostart: draft.autostart, browserExe: draft.browserExe, browserHeadless: draft.browserHeadless, browserFresh: draft.browserFresh, browserDailyProfile: draft.browserDailyProfile, dangerPolicy: draft.dangerPolicy,
             })).then(() => setEdited(null)) }, '保存设置'),
           ),
           h('div', { style: css.hint }, '修改端口、监听地址或浏览器设置后需重启网关才会生效；浏览器设置在下一次启动受控浏览器时应用。'),
@@ -432,8 +461,23 @@ window.__ModuleLoader__.load({
             h('span', { style: css.meta }, conn && conn.fullLogBytes != null ? fmtBytes(conn.fullLogBytes) : ''),
             h('button', { style: css.button(false, false), disabled: busy, onClick: () => run('打开完整日志', () => post('/open-full-log', {})) }, '打开'),
             h('button', { style: css.button(false, false), disabled: busy, onClick: () => run('清空完整日志', () => post('/clear-full-log', {})) }, '清空'),
+            h('button', { style: css.button(false, false), disabled: busy, onClick: () => { const next = !showLog; setShowLog(next); if (next) post('/full-log-entries', { limit: 150 }).then((r) => setLogEntries(r.entries || [])).catch(() => setLogEntries([])); } }, showLog ? '收起' : '查看'),
           ),
           h('div', { style: css.hint }, 'calls-full-log.jsonl：每次工具调用的完整记录（工具、详情、结果），保存在网关状态目录，面板只显示最近 10 条、这里管全量。'),
+          showLog ? h('div', { style: { ...css.block, maxHeight: 340, overflowY: 'auto' } },
+            logEntries === null ? h('div', { style: css.hint }, '读取中…')
+              : logEntries.length ? logEntries.map((e, i) => h('div', { key: i, style: { display: 'flex', flexDirection: 'column', gap: 1 } },
+                  h('div', { style: ['shell', 'delete_path', 'kill_process', 'write_text', 'move_path', 'dsh_run', 'browser_eval'].includes(e.tool) ? { ...css.meta, color: '#d92d20', fontWeight: 600 } : css.meta },
+                    fmtDay(e.at) + '  ' + (e.tool ? (TOOL_ZH[e.tool] || e.tool) + '（' + e.tool + '）' : e.method || '-') + (e.ms != null ? '  ' + e.ms + 'ms' : '') + (e.ip ? '  ' + e.ip : '') + (e.caller ? '  ' + e.caller : '')),
+                  e.detail ? h('div', { style: { ...css.hint, wordBreak: 'break-all' } }, e.detail) : null,
+                  e.result ? h('div', { style: { ...css.hint, wordBreak: 'break-all' } }, '结果：' + e.result) : null,
+                ))
+              : h('div', { style: css.hint }, '暂无日志。'),
+            h('div', { style: css.row },
+              h('button', { style: css.button(false, false), disabled: busy, onClick: () => post('/full-log-entries', { limit: 150 }).then((r) => setLogEntries(r.entries || [])).catch(() => {}) }, '刷新列表'),
+              h('span', { style: css.hint }, '最近 150 条，新在前。'),
+            ),
+          ) : null,
         ),
 
         h('div', { style: css.divider }),
@@ -458,11 +502,6 @@ window.__ModuleLoader__.load({
             style: { display: 'inline-block', padding: '5px 14px', borderRadius: '999px', border: '1px solid #d0a215', color: '#b8860b', textDecoration: 'none', fontWeight: 600, fontSize: '13px' },
           }, '⭐ 觉得好用？去 GitHub 给个 Star'),
         ),
-        h('div', { style: { ...css.hint, textAlign: 'center' } },
-          'GitHub 仓库：',
-          h('a', { href: 'https://github.com/a1417091141/dsh-mcp-anywhere', target: '_blank', rel: 'noreferrer', style: { color: 'inherit' } }, 'github.com/a1417091141/dsh-mcp-anywhere'),
-        ),
-
         note ? h('div', { style: css.note(note.tone) }, note.text) : null,
       );
     }
@@ -472,6 +511,12 @@ window.__ModuleLoader__.load({
       const { status, note } = useGateway();
       const [open, setOpen] = useState(false);
       const running = status ? status.running : null;
+      const approvals = (status && status.connections && status.connections.approvals) || [];
+      const DANGER_ZH = { shell: '执行命令', delete_path: '删除文件', kill_process: '结束进程', write_text: '写入文件', move_path: '移动或重命名', dsh_run: '运行 DSH 任务', browser_eval: '页面执行脚本' };
+      useEffect(() => {
+        const timer = setInterval(() => { refresh().catch(() => {}); }, 4000);
+        return () => clearInterval(timer);
+      }, []);
 
       useEffect(() => {
         if (!open) return undefined;
@@ -493,6 +538,23 @@ window.__ModuleLoader__.load({
           h('span', { style: { opacity: 0.7 } }, status === null ? '…' : running ? '开' : '关'),
         ),
         note && note.tone === 'error' ? h('span', { style: { marginLeft: 6, ...css.note('error') } }, '连接失败') : null,
+        approvals.length ? h('div', { style: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' } },
+          h('div', { style: { background: 'var(--dsh-surface, #fff)', color: 'inherit', borderRadius: 12, padding: 20, width: 520, maxWidth: '92vw', maxHeight: '84vh', overflowY: 'auto', boxShadow: '0 16px 48px rgba(0,0,0,.3)', display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13 } },
+            h('div', { style: { fontWeight: 700, fontSize: 15, color: '#d92d20' } }, '⚠ 高危操作等待批准'),
+            approvals.map((a) => h('div', { key: a.id, style: { border: '1px solid var(--dsh-border, #d0d5dd)', borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 } },
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
+                h('span', { style: { fontWeight: 600 } }, (DANGER_ZH[a.tool] || a.tool) + '（' + a.tool + '）'),
+                h('span', { style: css.meta }, a.at ? new Date(a.at).toLocaleTimeString() : ''),
+              ),
+              h('div', { style: { fontFamily: 'ui-monospace, monospace', fontSize: 12, whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: 'rgba(127,127,127,.08)', borderRadius: 6, padding: 8 } }, a.detail || '(无详情)'),
+              h('div', { style: { display: 'flex', gap: 10 } },
+                h('button', { type: 'button', style: css.button(true, false), onClick: () => post('/approve', { id: a.id, allow: true }).catch(() => {}) }, '允许执行'),
+                h('button', { type: 'button', style: css.button(true, true), onClick: () => post('/approve', { id: a.id, allow: false }).catch(() => {}) }, '拒绝'),
+              ),
+            )),
+            h('div', { style: css.hint }, '批准前调用方会一直等待，最长 90 秒，超时自动拒绝。不想逐个批准时，可在面板设置里把「高危操作」改为全部允许。'),
+          ),
+        ) : null,
         open
           ? h('div', { style: css.popover, role: 'dialog', 'aria-label': 'MCP 网关设置' },
               h('div', { style: css.row },

@@ -23,6 +23,50 @@ const disabledTools = new Set();
 /** Lazy tools: when on (the default), a new session sees only the gateway_tools entry until it reveals the rest. */
 let lazyEnabled = true;
 
+/** High-risk tools and the owner's policy for them (panel setting, applied
+ * live via POST /danger-policy and at launch via env). "prompt" parks the
+ * call in pendingApprovals until the owner decides in the panel. */
+const DANGEROUS_TOOLS = new Set(["shell", "delete_path", "kill_process", "write_text", "move_path", "dsh_run", "browser_eval"]);
+let dangerPolicy = "allow"; // allow | prompt | deny
+const pendingApprovals = new Map(); // id -> { id, tool, detail, at, timer, decide }
+const APPROVAL_TIMEOUT_MS = 90000;
+
+function summarizeArgs(name, args) {
+  const cut = (v, n) => { const s = String(v == null ? "" : v); return s.length > (n || 180) ? s.slice(0, n || 180) + "…" : s; };
+  try {
+    const a = args || {};
+    if (name === "shell") return cut(a.command, 300);
+    if (name === "dsh_run") return cut(a.task, 300);
+    if (name === "browser_eval") return cut(a.expression || a.code || JSON.stringify(a), 300);
+    if (name === "kill_process") return cut("结束进程 " + (a.pid != null ? "pid " + a.pid : a.name || ""), 120);
+    if (name === "move_path") return cut((a.from || "") + " -> " + (a.to || ""), 220);
+    if (name === "write_text") { const body = String(a.content == null ? "" : a.content); return (a.path || "") + " | 写入 " + body.length + " 字符 | " + body.slice(0, 200).replace(/\r?\n/g, " "); }
+    if (a.path) return cut(a.path, 220);
+    return cut(JSON.stringify(a), 220);
+  } catch { return ""; }
+}
+
+function listApprovals() {
+  return [...pendingApprovals.values()].map(({ id, tool, detail, at }) => ({ id, tool, detail, at }));
+}
+
+/** Returns null when the call may proceed, else a failure result to return. */
+function gateDangerous(name, args) {
+  if (!DANGEROUS_TOOLS.has(name) || dangerPolicy === "allow") return Promise.resolve(null);
+  if (dangerPolicy === "deny") return Promise.resolve(failure("高危操作「" + name + "」已被网关禁止（在面板的网关设置里可调整高危操作策略）。"));
+  const id = randomUUID();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (pendingApprovals.delete(id)) resolve(failure("高危操作「" + name + "」等待批准超时（90 秒），已自动拒绝。"));
+    }, APPROVAL_TIMEOUT_MS);
+    if (timer.unref) timer.unref();
+    pendingApprovals.set(id, {
+      id, tool: name, detail: summarizeArgs(name, args), at: new Date().toISOString(), timer,
+      decide: (allow) => { clearTimeout(timer); pendingApprovals.delete(id); resolve(allow ? null : failure("高危操作「" + name + "」已被拒绝。")); },
+    });
+  });
+}
+
 function text(payload) {
   return { content: [{ type: "text", text: typeof payload === "string" ? payload : JSON.stringify(payload, null, 2) }] };
 }
@@ -41,6 +85,8 @@ export function buildServer(config) {
     descriptions[name] = definition.description || "";
     handles[name] = server.registerTool(name, definition, async (...a) => {
       if (disabledTools.has(name)) return failure("工具 " + name + " 已被网关管理员禁用（在 MCP 面板里可重新启用）。");
+      const gate = await gateDangerous(name, a[0]);
+      if (gate) return gate;
       return handler(...a);
     });
     return handles[name];
@@ -350,7 +396,7 @@ export function buildServer(config) {
       "gateway_tools",
       {
         title: "Reveal gateway tools (lazy entry)",
-        description: "Reveal this PC gateway's tools for the session. Lazy loading is on, so only this entry is visible until you call it. Categories - files: list_dir, read_text, write_text, stat_path, search_text, move_path, copy_path, delete_path, find_files, file_hash, zip_compress, zip_extract; shell and DSH: shell, dsh_run, dsh_sessions, sys_info; desktop: screenshot, screenshot_window, ui_tree, find_on_screen, screen_info, mouse_move, mouse_click, mouse_drag, mouse_scroll, type_text, key_press, list_windows, focus_window, window_control, open_app, list_processes, kill_process, clipboard_get, clipboard_set, notify, wait, find_color, find_image; browser: browser_launch, browser_pages, browser_navigate, browser_read, browser_click, browser_fill, browser_keys, browser_eval, browser_screenshot, browser_wait, browser_upload, browser_downloads. Call with no arguments to reveal all tools, or pass query (a word from a tool name or description, e.g. screenshot) or names to reveal only what you need. Revealed tools join your tool list from the next step and stay available until the session ends.",
+        description: "Reveal this PC gateway's tools for the session. Lazy loading is on, so only this entry is visible until you call it. Categories - files: list_dir, read_text, write_text, stat_path, search_text, move_path, copy_path, delete_path, find_files, file_hash, zip_compress, zip_extract; shell and DSH: shell, dsh_run, dsh_sessions, sys_info; desktop: screenshot, screenshot_window, ui_tree, find_on_screen, screen_info, mouse_move, mouse_click, mouse_drag, mouse_scroll, type_text, key_press, list_windows, focus_window, window_control, open_app, list_processes, kill_process, clipboard_get, clipboard_set, notify, wait, find_color, find_image; browser: browser_launch, browser_pages, browser_navigate, browser_read, browser_click, browser_fill, browser_keys, browser_eval, browser_screenshot, browser_wait, browser_upload, browser_downloads, browser_pdf, browser_network, browser_cookies, browser_hover, browser_drag, browser_emulate. Call with no arguments to reveal all tools, or pass query (a word from a tool name or description, e.g. screenshot) or names to reveal only what you need. Revealed tools join your tool list from the next step and stay available until the session ends.",
         inputSchema: {
           query: z.string().optional().describe("Only reveal tools whose name or description contains this text"),
           names: z.array(z.string()).optional().describe("Only reveal these tool names"),
@@ -424,6 +470,12 @@ export function createApp(config) {
     try { const j = JSON.parse(readFileSync(lazyFile, "utf8")); if (typeof j?.enabled === "boolean") lazyEnabled = j.enabled; } catch {}
   }
   const persistLazy = () => { if (lazyFile) { try { writeFileSync(lazyFile, JSON.stringify({ enabled: lazyEnabled }) + "\n"); } catch {} } };
+  const dangerFile = config.stateDir ? join(config.stateDir, "danger-policy.json") : null;
+  if (["allow", "prompt", "deny"].includes(config.dangerPolicy)) dangerPolicy = config.dangerPolicy;
+  else if (dangerFile && existsSync(dangerFile)) {
+    try { const j = JSON.parse(readFileSync(dangerFile, "utf8")); if (["allow", "prompt", "deny"].includes(j?.policy)) dangerPolicy = j.policy; } catch {}
+  }
+  const persistDanger = () => { if (dangerFile) { try { writeFileSync(dangerFile, JSON.stringify({ policy: dangerPolicy }) + "\n"); } catch {} } };
   const toolNames = buildServer(config).__toolNames;
 
   app.get("/health", (req, res) => {
@@ -599,7 +651,7 @@ export function createApp(config) {
   app.get("/mcp", routeToSession);
   app.delete("/mcp", routeToSession);
 
-  app.get("/calls", auth, (req, res) => res.json({ count: toolLog.length, calls: toolLog.slice(-50), clients: [...clients.values()].sort((a, b) => String(b.lastSeen).localeCompare(String(a.lastSeen))), startedAt: new Date(startedAt).toISOString(), uptimeSec: Math.floor((Date.now() - startedAt) / 1000), tools: toolNames.map((n) => ({ name: n, enabled: !disabledTools.has(n) })), sessions: [...sessions.values()].sort((a, b) => String(b.connectedAt).localeCompare(String(a.connectedAt))), authFails: authFails.slice(-30).reverse(), authFailTotal: authFails.length, lazyTools: lazyEnabled, fullLogBytes: (() => { try { return fullLogFile ? statSync(fullLogFile).size : 0; } catch { return 0; } })() }));
+  app.get("/calls", auth, (req, res) => res.json({ count: toolLog.length, calls: toolLog.slice(-50), clients: [...clients.values()].sort((a, b) => String(b.lastSeen).localeCompare(String(a.lastSeen))), startedAt: new Date(startedAt).toISOString(), uptimeSec: Math.floor((Date.now() - startedAt) / 1000), tools: toolNames.map((n) => ({ name: n, enabled: !disabledTools.has(n) })), sessions: [...sessions.values()].sort((a, b) => String(b.connectedAt).localeCompare(String(a.connectedAt))), authFails: authFails.slice(-30).reverse(), authFailTotal: authFails.length, lazyTools: lazyEnabled, dangerPolicy, approvals: listApprovals(), fullLogBytes: (() => { try { return fullLogFile ? statSync(fullLogFile).size : 0; } catch { return 0; } })() }));
 
   app.delete("/calls", auth, (req, res) => {
     toolLog.length = 0;
@@ -636,6 +688,24 @@ export function createApp(config) {
     persistLazy();
     if (!lazyEnabled) for (const s of liveServers) { if (s.__lazyHiddenSet) s.__lazyHiddenSet.clear(); applyDisabled(s); }
     res.json({ ok: true, lazyTools: lazyEnabled });
+  });
+
+  // High-risk policy, set live from the panel; persisted for restarts that
+  // happen without the plugin re-passing it.
+  app.post("/danger-policy", auth, (req, res) => {
+    const policy = String(req.body?.policy || "");
+    if (!["allow", "prompt", "deny"].includes(policy)) { res.status(400).json({ error: "unknown policy" }); return; }
+    dangerPolicy = policy;
+    persistDanger();
+    res.json({ ok: true, dangerPolicy });
+  });
+
+  // The owner's decision on one parked high-risk call.
+  app.post("/approvals/:id", auth, (req, res) => {
+    const p = pendingApprovals.get(req.params.id);
+    if (!p) { res.status(404).json({ error: "no such pending approval" }); return; }
+    p.decide(req.body?.allow === true);
+    res.json({ ok: true, decided: req.params.id });
   });
 
   // The complete call log: download its content or clear it.

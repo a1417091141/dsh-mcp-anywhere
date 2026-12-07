@@ -187,12 +187,13 @@ export async function getStatus(port = DEFAULT_PORT) {
 }
 
 /** Start detached so the gateway outlives this plugin's activation. */
-export function startGateway({ dir = DEFAULT_DIR, port = DEFAULT_PORT, host, timeoutMs, maxBytes, token, browserExe, browserHeadless, browserFresh, browserDailyProfile } = {}) {
+export function startGateway({ dir = DEFAULT_DIR, port = DEFAULT_PORT, host, timeoutMs, maxBytes, token, browserExe, browserHeadless, browserFresh, browserDailyProfile, dangerPolicy } = {}) {
   ensureDir();
   if (token) writeToken(token);
   else if (!readToken()) writeToken(null);
   syncBridgeOverride(readToken());
   const env = { ...process.env, DSH_MCP_PORT: String(port) };
+  env.DSH_MCP_DANGER_POLICY = String(dangerPolicy || "allow");
   // Only pass values the operator actually configured; the gateway keeps its own defaults otherwise.
   if (host) env.DSH_MCP_HOST = String(host);
   if (timeoutMs) env.DSH_MCP_TIMEOUT_MS = String(timeoutMs);
