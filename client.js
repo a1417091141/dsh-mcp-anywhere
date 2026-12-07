@@ -426,6 +426,13 @@ window.__ModuleLoader__.load({
         ),
 
         h('div', { style: css.divider }),
+        h('div', { style: { textAlign: 'center', marginBottom: '6px' } },
+          h('a', {
+            href: 'https://github.com/a1417091141/dsh-mcp-anywhere',
+            target: '_blank', rel: 'noreferrer',
+            style: { display: 'inline-block', padding: '5px 14px', borderRadius: '999px', border: '1px solid #d0a215', color: '#b8860b', textDecoration: 'none', fontWeight: 600, fontSize: '13px' },
+          }, '⭐ 觉得好用？去 GitHub 给个 Star'),
+        ),
         h('div', { style: { ...css.hint, textAlign: 'center' } },
           'GitHub 仓库：',
           h('a', { href: 'https://github.com/a1417091141/dsh-mcp-anywhere', target: '_blank', rel: 'noreferrer', style: { color: 'inherit' } }, 'github.com/a1417091141/dsh-mcp-anywhere'),
