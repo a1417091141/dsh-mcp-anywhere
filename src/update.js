@@ -58,7 +58,9 @@ export async function checkUpdate() {
   });
   if (!res.ok) throw new Error("GitHub 返回 " + res.status);
   const rel = await res.json();
-  const asset = (rel.assets || []).find((a) => /\.tgz$/i.test(a.name)) || (rel.assets || [])[0] || null;
+  const want = "dsh-mcp-anywhere-" + String(rel.tag_name || "").replace(/^v/, "") + ".tgz";
+  const assets = rel.assets || [];
+  const asset = assets.find((a) => a.name === want) || assets.find((a) => /\.tgz$/i.test(a.name) && !/-(npm|pnpm)\.tgz$/i.test(a.name)) || assets.find((a) => /\.tgz$/i.test(a.name)) || assets[0] || null;
   const info = {
     current,
     latest: String(rel.tag_name || "").replace(/^v/, ""),
@@ -98,12 +100,13 @@ function updaterSource() {
     '      downloaded = sizeOk();',
     '      if (!downloaded) { let s = 0; try { s = fs.statSync(tgz).size; } catch {} log("download round " + round + " incomplete, bytes " + s); await sleep(3000); }',
     '    }',
-    '    if (!downloaded) { try { execSync(\'gh release download "\' + job.tag + \'" --repo "\' + job.repo + \'" --pattern "*.tgz" --dir "\' + DIR + \'" --clobber\', { stdio: "ignore" }); const got = fs.readdirSync(DIR).find((f) => /\\.tgz$/i.test(f) && f !== "update.tgz"); if (got) fs.renameSync(path.join(DIR, got), tgz); downloaded = sizeOk(); } catch (e) { log("gh fallback failed " + ((e && e.message) || String(e))); } }',
+    '    if (!downloaded) { try { execSync(\'gh release download "\' + job.tag + \'" --repo "\' + job.repo + \'" --pattern "' + (job.assetName || "*.tgz") + '" --dir "\' + DIR + \'" --clobber\', { stdio: "ignore" }); const got = fs.readdirSync(DIR).find((f) => /\\.tgz$/i.test(f) && f !== "update.tgz"); if (got) fs.renameSync(path.join(DIR, got), tgz); downloaded = sizeOk(); } catch (e) { log("gh fallback failed " + ((e && e.message) || String(e))); } }',
     '    if (!downloaded) { try { const res = await fetch(job.url, { headers: { "user-agent": "dsh-mcp-anywhere-updater" } }); if (!res.ok) throw new Error("HTTP " + res.status); fs.writeFileSync(tgz, Buffer.from(await res.arrayBuffer())); downloaded = sizeOk(); } catch (e) { log("fetch fallback failed " + ((e && e.message) || String(e))); } }',
     '    if (!downloaded) throw new Error("download failed after all fallbacks");',
     '    log("downloaded " + fs.statSync(tgz).size + " bytes");',
     '    fs.rmSync(staging, { recursive: true, force: true }); fs.mkdirSync(staging, { recursive: true });',
     '    execSync(\'tar -xzf "\' + tgz + \'" -C "\' + staging + \'"\', { stdio: "ignore" });',
+    '    if (!fs.existsSync(path.join(staging, "package.json")) && fs.existsSync(path.join(staging, "package", "package.json"))) { for (const e of fs.readdirSync(path.join(staging, "package"))) fs.renameSync(path.join(staging, "package", e), path.join(staging, e)); try { fs.rmSync(path.join(staging, "package"), { recursive: true, force: true }); } catch {} log("unwrapped package/ dir"); }',
     '    if (!fs.existsSync(path.join(staging, "package.json"))) throw new Error("bad package: no package.json");',
     '    killPort(job.port);',
     '    const blender = listenerPid(9877);',
@@ -145,6 +148,7 @@ export async function applyUpdate() {
     tag: info.tag,
     repo: REPO,
     size: info.assetSize || 0,
+    assetName: info.assetName || "",
     port: settings.port || 8787,
     serverDir: settings.dir || join(pluginRoot, "server"),
     root,
