@@ -17,7 +17,11 @@
     "locale/*.json",
     "docs",
     "icon.svg",
-    "server"
+    "server",
+    "!docs/RELEASING.md",
+    "!server/gw.mjs",
+    "!server/gwdaemon.mjs",
+    "!server/gwshot.mjs"
   ],
   "dsh": {
     "bundle": {
