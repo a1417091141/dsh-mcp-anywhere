@@ -345,11 +345,7 @@ window.__ModuleLoader__.load({
             h('span', { style: { ...css.label, minWidth: 96 } }, '每次新开浏览器'),
             h('input', { type: 'checkbox', checked: draft.browserFresh, onChange: (e) => setDraft({ ...draft, browserFresh: e.target.checked }) }),
           ),
-          h('div', { style: css.field },
-            h('span', { style: { ...css.label, minWidth: 96 } }, '用日常配置副本'),
-            h('input', { type: 'checkbox', checked: draft.browserDailyProfile, onChange: (e) => setDraft({ ...draft, browserDailyProfile: e.target.checked }) }),
-          ),
-          h('div', { style: css.hint }, '默认浏览器会自动列出这台电脑已安装的浏览器。无头模式下浏览器不显示窗口；每次新开会先关掉已在运行的受控浏览器；日常配置副本会复制你日常浏览器的配置（含登录态）供受控浏览器使用，复制时需日常浏览器完全关闭，之后副本独立保存。'),
+          h('div', { style: css.hint }, '上面三个选项互相独立，可以同时勾选。默认浏览器：自动列出这台电脑已安装的浏览器。无头模式：浏览器不显示窗口。每次新开浏览器：每次启动先关掉已在运行的受控浏览器再启动一个干净的（否则复用正在运行的那个）。受控浏览器始终使用网关自己的配置目录，从不读写你日常浏览器的配置文件，因此不会影响、也不需要关闭你正在用的浏览器。'),
           h('div', { style: css.row },
             h('button', { style: css.button(true, false), disabled: busy, onClick: () => run('保存设置', () => post('/settings', {
               port: Number(draft.port), host: draft.host, timeoutMs: Number(draft.timeoutMs),

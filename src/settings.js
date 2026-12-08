@@ -21,7 +21,7 @@ export const DEFAULTS = {
   browserHeadless: false,
   /** Every browser_launch starts a brand-new browser instance. */
   browserFresh: false,
-  /** Drive the browser from a clone of the user's everyday browser profile. */
+  /** Legacy flag from older builds; ignored. The gateway never opens the user's own profile. */
   browserDailyProfile: false,
   /** How high-risk tools are gated: allow | prompt (panel approval) | deny. */
   dangerPolicy: "allow",

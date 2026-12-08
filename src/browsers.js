@@ -1,18 +1,24 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { homedir } from "node:os";
 import { execFileSync } from "node:child_process";
 
 const PF = process.env.ProgramFiles || "C:\\Program Files";
 const PF86 = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
-const LA = process.env.LOCALAPPDATA || "";
-const RA = process.env.APPDATA || "";
+// Some hosts activate the plugin without the per-user folders in the
+// environment; fall back to the conventional locations so profile paths stay
+// absolute instead of collapsing to a drive-less relative path.
+const HOME_DIR = process.env.USERPROFILE || (process.env.HOMEDRIVE || "") + (process.env.HOMEPATH || "") || homedir();
+const LA = process.env.LOCALAPPDATA || join(HOME_DIR, "AppData", "Local");
+const RA = process.env.APPDATA || join(HOME_DIR, "AppData", "Roaming");
 
 // Chromium-family browsers the gateway can drive over CDP, in preference
 // order. exePaths are the standard install layouts probed first (fast);
 // displayPattern matches the program's uninstall-registry DisplayName and
 // powers the registry fallback for custom install locations (any drive),
-// so no full-disk search is ever needed. userDataDir powers the
-// daily-profile clone (null when the layout is not the standard Chromium one).
+// so no full-disk search is ever needed. userDataDir is the browser's real
+// user-data folder, opened directly so the agent shares the user's logins;
+// null when the install does not follow the standard Chromium layout.
 export const BROWSERS = [
   {
     id: "edge", name: "Microsoft Edge", exeName: "msedge.exe", displayPattern: "^Microsoft Edge$",
@@ -57,17 +63,17 @@ export const BROWSERS = [
   {
     id: "360x", name: "360极速浏览器X", exeName: "360ChromeX.exe", displayPattern: "360极速浏览器X",
     exePaths: [join(LA, "360ChromeX\\Chrome\\Application\\360ChromeX.exe"), join(PF86, "360\\360ChromeX\\Chrome\\Application\\360ChromeX.exe")],
-    userDataDir: null,
+    userDataDir: join(LA, "360ChromeX\\Chrome\\User Data"),
   },
   {
     id: "360", name: "360极速浏览器", exeName: "360chrome.exe", displayPattern: "360极速浏览器(?!X)",
     exePaths: [join(LA, "360Chrome\\Chrome\\Application\\360chrome.exe"), join(PF86, "360\\360Chrome\\Chrome\\Application\\360chrome.exe")],
-    userDataDir: null,
+    userDataDir: join(LA, "360Chrome\\Chrome\\User Data"),
   },
   {
     id: "qq", name: "QQ浏览器", exeName: "QQBrowser.exe", displayPattern: "QQ浏览器",
     exePaths: [join(PF86, "Tencent\\QQBrowser\\QQBrowser.exe"), join(PF, "Tencent\\QQBrowser\\QQBrowser.exe"), join(LA, "Tencent\\QQBrowser\\QQBrowser.exe")],
-    userDataDir: null,
+    userDataDir: join(LA, "Tencent\\QQBrowser\\User Data"),
   },
 ];
 

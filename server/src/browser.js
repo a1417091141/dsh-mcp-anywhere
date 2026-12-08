@@ -1,28 +1,34 @@
-// Browser control tools: drive a real Chromium (Edge or Chrome) over CDP.
-// The browser runs with a persistent profile inside the gateway state dir,
-// so logins survive restarts and the user can take over the visible window
-// at any time (sign in once, the agent reuses the session afterwards). It is
-// a separate profile from the user's everyday browser on purpose: Chromium
-// refuses remote debugging on the default profile, so no tool can drive the
-// user's main browser - this one is the agent's own browser.
+// Browser control tools: drive a real Chromium-family browser over CDP.
+// The controlled instance owns its profile inside the gateway state dir, or -
+// when the daily-profile option is on - opens the user's real user-data folder
+// so the agent inherits their logins. Nothing is ever copied: Chromium ties a
+// profile to a user-data dir, and only the same dir keeps cookies decryptable.
+// If the daily folder cannot be used (browser already running, non-standard
+// layout, no folder at all) the launch falls back to the gateway's own profile
+// instead of failing: opening a page must never depend on the user's setup.
 //
 // Zero new dependencies: Node's global WebSocket speaks CDP directly.
 import { spawn, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { runProcess } from "./exec.js";
 
 const PF_DIR = process.env.ProgramFiles || "C:\\Program Files";
 const PF86_DIR = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
-const LA_DIR = process.env.LOCALAPPDATA || "";
-const RA_DIR = process.env.APPDATA || "";
+// A plugin host may activate this server with a trimmed environment; fall back
+// to the conventional per-user folders so profile paths never lose their drive.
+const HOME_DIR = process.env.USERPROFILE || (process.env.HOMEDRIVE || "") + (process.env.HOMEPATH || "") || homedir();
+const LA_DIR = process.env.LOCALAPPDATA || join(HOME_DIR, "AppData", "Local");
+const RA_DIR = process.env.APPDATA || join(HOME_DIR, "AppData", "Roaming");
 
 // Chromium-family browsers this gateway can drive over CDP, in preference
-// order. exePaths are probed in order; userDataDir powers the daily-profile
-// clone (null when the layout is not the standard Chromium one). Mirrors
-// src/browsers.js on the plugin side; keep the two in step.
+// order. exePaths are probed in order; userDataDir is the browser's real
+// user-data folder, used directly for the daily-profile option (null when the
+// layout is not the standard Chromium one). Mirrors src/browsers.js on the
+// plugin side; keep the two in step.
 const BROWSERS = [
   { id: "edge", displayPattern: "^Microsoft Edge$", exeName: "msedge.exe", exePaths: [join(PF86_DIR, "Microsoft\\Edge\\Application\\msedge.exe"), join(PF_DIR, "Microsoft\\Edge\\Application\\msedge.exe"), join(LA_DIR, "Microsoft\\Edge\\Application\\msedge.exe")], userDataDir: join(LA_DIR, "Microsoft\\Edge\\User Data") },
   { id: "chrome", displayPattern: "^Google Chrome$", exeName: "chrome.exe", exePaths: [join(PF_DIR, "Google\\Chrome\\Application\\chrome.exe"), join(PF86_DIR, "Google\\Chrome\\Application\\chrome.exe"), join(LA_DIR, "Google\\Chrome\\Application\\chrome.exe")], userDataDir: join(LA_DIR, "Google\\Chrome\\User Data") },
@@ -32,9 +38,9 @@ const BROWSERS = [
   { id: "opera-gx", displayPattern: "^Opera GX", exeName: "opera.exe", exePaths: [join(LA_DIR, "Programs\\Opera GX\\opera.exe"), join(PF_DIR, "Opera GX\\opera.exe")], userDataDir: join(RA_DIR, "Opera Software\\Opera GX Stable") },
   { id: "chrome-beta", displayPattern: "^Google Chrome Beta$", exeName: "chrome.exe", exePaths: [join(PF_DIR, "Google\\Chrome Beta\\Application\\chrome.exe"), join(PF86_DIR, "Google\\Chrome Beta\\Application\\chrome.exe"), join(LA_DIR, "Google\\Chrome Beta\\Application\\chrome.exe")], userDataDir: join(LA_DIR, "Google\\Chrome Beta\\User Data") },
   { id: "chrome-canary", displayPattern: "^Google Chrome Canary$", exeName: "chrome.exe", exePaths: [join(LA_DIR, "Google\\Chrome SxS\\Application\\chrome.exe"), join(PF_DIR, "Google\\Chrome SxS\\Application\\chrome.exe")], userDataDir: join(LA_DIR, "Google\\Chrome SxS\\User Data") },
-  { id: "360x", displayPattern: "360极速浏览器X", exeName: "360ChromeX.exe", exePaths: [join(LA_DIR, "360ChromeX\\Chrome\\Application\\360ChromeX.exe"), join(PF86_DIR, "360\\360ChromeX\\Chrome\\Application\\360ChromeX.exe")], userDataDir: null },
-  { id: "360", displayPattern: "360极速浏览器(?!X)", exeName: "360chrome.exe", exePaths: [join(LA_DIR, "360Chrome\\Chrome\\Application\\360chrome.exe"), join(PF86_DIR, "360\\360Chrome\\Chrome\\Application\\360chrome.exe")], userDataDir: null },
-  { id: "qq", displayPattern: "QQ浏览器", exeName: "QQBrowser.exe", exePaths: [join(PF86_DIR, "Tencent\\QQBrowser\\QQBrowser.exe"), join(PF_DIR, "Tencent\\QQBrowser\\QQBrowser.exe"), join(LA_DIR, "Tencent\\QQBrowser\\QQBrowser.exe")], userDataDir: null },
+  { id: "360x", displayPattern: "360极速浏览器X", exeName: "360ChromeX.exe", exePaths: [join(LA_DIR, "360ChromeX\\Chrome\\Application\\360ChromeX.exe"), join(PF86_DIR, "360\\360ChromeX\\Chrome\\Application\\360ChromeX.exe")], userDataDir: join(LA_DIR, "360ChromeX\\Chrome\\User Data") },
+  { id: "360", displayPattern: "360极速浏览器(?!X)", exeName: "360chrome.exe", exePaths: [join(LA_DIR, "360Chrome\\Chrome\\Application\\360chrome.exe"), join(PF86_DIR, "360\\360Chrome\\Chrome\\Application\\360chrome.exe")], userDataDir: join(LA_DIR, "360Chrome\\Chrome\\User Data") },
+  { id: "qq", displayPattern: "QQ浏览器", exeName: "QQBrowser.exe", exePaths: [join(PF86_DIR, "Tencent\\QQBrowser\\QQBrowser.exe"), join(PF_DIR, "Tencent\\QQBrowser\\QQBrowser.exe"), join(LA_DIR, "Tencent\\QQBrowser\\QQBrowser.exe")], userDataDir: join(LA_DIR, "Tencent\\QQBrowser\\User Data") },
 ];
 const BROWSER_ORDER = BROWSERS.map((b) => b.id);
 const BROWSER_BY_ID = Object.fromEntries(BROWSERS.map((b) => [b.id, b]));
@@ -207,35 +213,6 @@ function findExe(kind) {
     if (exe) return { path: exe, kind: k };
   }
   return null;
-}
-
-// Is the user's everyday browser (not our controlled instance) running?
-// Main processes of controlled instances always carry --remote-debugging-port.
-async function dailyBrowserRunning(kind) {
-  const entry = BROWSER_BY_ID[kind];
-  const exeName = entry ? entry.exeName : "msedge.exe";
-  const script = "(Get-CimInstance Win32_Process -Filter \"Name='" + exeName + "'\" -ErrorAction SilentlyContinue).CommandLine | Out-String";
-  const r = await runProcess("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], { timeoutMs: 20000, maxBytes: 200000 });
-  const mains = (r.stdout || "").split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.includes("--type="));
-  return mains.some((l) => !l.includes("--remote-debugging-port"));
-}
-
-// Copy the daily browser profile (minus caches and lock files) so the
-// controlled browser can start from it: cookies stay decryptable because the
-// copy includes Local State and runs as the same Windows user.
-async function refreshClone(kind, dest) {
-  const entry = BROWSER_BY_ID[kind];
-  const srcDir = entry && entry.userDataDir;
-  if (!srcDir) throw new Error("该浏览器没有标准的 Chromium 配置目录，无法克隆日常配置: " + kind);
-  if (!existsSync(srcDir)) throw new Error("daily browser profile not found for " + kind + ": " + srcDir);
-  mkdirSync(dest, { recursive: true });
-  const args = [srcDir, dest, "/E", "/NFL", "/NDL", "/NJH", "/NJS", "/R:1", "/W:1",
-    "/XD", "Cache", "Code Cache", "GPUCache", "DawnCache", "GrShaderCache", "ShaderCache", "blob_storage", "Service Worker",
-    "/XF", "lockfile", "SingletonLock", "SingletonCookie", "SingletonSocket", "*.tmp"];
-  const r = await runProcess("robocopy.exe", args, { timeoutMs: 300000, maxBytes: 20000 });
-  if (r.exitCode !== null && r.exitCode > 7) {
-    throw new Error("profile clone failed (robocopy " + r.exitCode + "): " + (r.stderr || "").slice(0, 200));
-  }
 }
 
 async function closeBrowser() {
@@ -524,45 +501,71 @@ async function ensureBrowser(config, { allowFresh = false } = {}) {
   if (!found) throw new Error("No supported Chromium browser was found on this PC");
   state.exe = found.path;
   state.browserKind = found.kind;
-  // Profile: the gateway's own persistent profile, or a clone of the daily one.
+  // Profile: always the gateway's own persistent profile, never the user's.
+  // Chromium refuses a debugger on a user-data dir that belongs to the user's
+  // everyday browser, and driving that dir at all risks their logins. The
+  // controlled instance therefore keeps a separate profile; any option that
+  // asked for the user's directory is reported as ignored instead of applied.
   state.profileKind = "gateway";
-  state.cloneNote = null;
+  state.profileNote = null;
   state.profileDir = join(config.stateDir, "browser-profile");
   if (bs.dailyProfile) {
-    const kind = found.kind === "custom" ? "edge" : found.kind;
-    const dest = join(config.stateDir, "browser-profile-daily-" + kind);
-    if (!(await dailyBrowserRunning(kind))) {
-      await refreshClone(kind, dest);
-      state.cloneNote = "refreshed from the daily browser profile";
-    } else if (existsSync(join(dest, "Local State"))) {
-      state.cloneNote = "daily browser is running; using the last clone";
-    } else {
-      throw new Error("你的日常浏览器正在运行，且还没有克隆过配置。请先完全关闭日常浏览器，再调用一次 browser_launch 生成克隆。");
+    state.profileNote = "已忽略旧的「默认目录」设置：受控浏览器始终使用网关自带配置，不读写你浏览器的配置文件";
+  }
+  // One launch attempt against `profileDir`. Chromium reuses the user-data dir
+  // it is given; when that dir is already owned by the daily browser our
+  // process either exits or is absorbed by the running instance, and the debug
+  // port never appears - the caller treats that as `quiet` and falls back.
+  const launch = async (profileDir) => {
+    mkdirSync(profileDir, { recursive: true });
+    let port = 0;
+    for (const p of PORTS) if (await portFree(p)) { port = p; break; }
+    if (!port) throw new Error("no free debugging port in " + PORTS.join(", "));
+    const args = [
+      `--remote-debugging-port=${port}`,
+      `--user-data-dir=${profileDir}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-session-crashed-bubble",
+      ...(bs.headless ? ["--headless=new", "--window-size=1920,1080"] : ["--start-maximized"]),
+      "about:blank",
+    ];
+    const proc = spawn(found.path, args, { detached: true, stdio: "ignore" });
+    proc.unref();
+    // Readiness is decided by the debugger answering. Never by the child's exit
+    // code: a detached child on Windows reports exitCode 0 before the browser has
+    // initialised, and QQ/360 take tens of seconds to open their window. A child
+    // that is still alive gets the whole grace period; only a dead one gives up
+    // early, and only a nonzero code is treated as a refusal.
+    const graceMs = state.browserKind === "qq" || state.browserKind === "360" || state.browserKind === "360x" ? 90000 : 45000;
+    const deadline = Date.now() + graceMs;
+    let lastErr = null;
+    while (Date.now() < deadline) {
+      const v = await fetchJson(`http://127.0.0.1:${port}/json/version`, 900);
+      if (v && v.webSocketDebuggerUrl) {
+        try { await connectTo(port); return { state, proc }; } catch (e) { lastErr = e; }
+      }
+      const code = proc.exitCode;
+      // 21 is Chromium's "remote debugging disallowed for this user-data dir"
+      // (default profile + window for some builds, and Chrome in every mode).
+      // Any other nonzero code is an ordinary startup failure worth retrying
+      // on the gateway profile. A zero/null code while still initialising is
+      // not a failure.
+      if (code === 21) return { quiet: true, exit: 21, reason: "该浏览器拒绝在这个目录上开启远程调试（exit 21；Chrome 的默认目录一律拒绝）" };
+      if (code !== null && code !== 0) return { quiet: true, exit: code, reason: "browser exited during startup (exit " + code + ")" };
+      await new Promise((r) => setTimeout(r, 400));
     }
-    state.profileDir = dest;
-    state.profileKind = "daily-clone";
+    return { quiet: true, reason: "debugger did not open within " + Math.round(graceMs / 1000) + "s on port " + port + (lastErr ? ": " + lastErr.message : "") };
+  };
+
+  const attempt = await launch(state.profileDir);
+  if (attempt.state) {
+    state.proc = attempt.proc;
+    return state;
   }
-  mkdirSync(state.profileDir, { recursive: true });
-  let port = 0;
-  for (const p of PORTS) if (await portFree(p)) { port = p; break; }
-  if (!port) throw new Error("no free debugging port in " + PORTS.join(", "));
-  const args = [
-    `--remote-debugging-port=${port}`,
-    `--user-data-dir=${state.profileDir}`,
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-session-crashed-bubble",
-    ...(bs.headless ? ["--headless=new", "--window-size=1920,1080"] : ["--start-maximized"]),
-    "about:blank",
-  ];
-  state.proc = spawn(found.path, args, { detached: true, stdio: "ignore" });
-  state.proc.unref();
-  const deadline = Date.now() + 20000;
-  let lastErr = null;
-  while (Date.now() < deadline) {
-    try { await connectTo(port); return state; } catch (e) { lastErr = e; await new Promise((r) => setTimeout(r, 600)); }
-  }
-  throw new Error("browser did not expose its debugger in time: " + (lastErr ? lastErr.message : "unknown"));
+  // One profile, one attempt: the receipt says why it failed, and the caller
+  // can retry after switching the browser instead of spawning more instances.
+  throw new Error("browser did not start: " + attempt.reason);
 }
 
 function currentPage() {
@@ -899,7 +902,7 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
           headless: !!(state.settings && state.settings.headless),
           fresh: !!(state.settings && state.settings.fresh),
           profile: state.profileKind || "gateway",
-          clone: state.cloneNote || undefined,
+          profileNote: state.profileNote || undefined,
         },
         browser: state.exe,
         port: state.port,
