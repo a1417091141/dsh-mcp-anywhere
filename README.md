@@ -4,8 +4,6 @@
 
 仓库地址：https://github.com/a1417091141/dsh-mcp-anywhere
 
-![演示 / Demo](docs/images/tools-demo.gif)
-
 ## 界面预览
 
 <p>
