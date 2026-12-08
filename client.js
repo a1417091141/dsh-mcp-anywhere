@@ -345,7 +345,7 @@ window.__ModuleLoader__.load({
             h('span', { style: { ...css.label, minWidth: 96 } }, '每次新开浏览器'),
             h('input', { type: 'checkbox', checked: draft.browserFresh, onChange: (e) => setDraft({ ...draft, browserFresh: e.target.checked }) }),
           ),
-          h('div', { style: css.hint }, '上面三个选项互相独立，可以同时勾选。默认浏览器：自动列出这台电脑已安装的浏览器。无头模式：浏览器不显示窗口。每次新开浏览器：每次启动先关掉已在运行的受控浏览器再启动一个干净的（否则复用正在运行的那个）。受控浏览器始终使用网关自己的配置目录，从不读写你日常浏览器的配置文件，因此不会影响、也不需要关闭你正在用的浏览器。'),
+          h('div', { style: css.hint }, '上面三个选项互相独立，可以同时勾选。默认浏览器：自动列出这台电脑已安装的浏览器。无头模式：浏览器不显示窗口。每次新开浏览器：每次启动先关掉已在运行的受控浏览器再启动一个干净的（否则复用正在运行的那个）。受控浏览器始终使用网关自己的独立配置目录（不是你的日常 QQ/Edge/Chrome 那份），所以它打开时没有你日常浏览器里的登录状态，这是刻意设计：插件绝不会读写你的浏览器配置文件，你的账号与登录态不受影响，也不需要关闭日常浏览器。'),
           h('div', { style: css.row },
             h('button', { style: css.button(true, false), disabled: busy, onClick: () => run('保存设置', () => post('/settings', {
               port: Number(draft.port), host: draft.host, timeoutMs: Number(draft.timeoutMs),
