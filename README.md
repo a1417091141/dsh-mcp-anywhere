@@ -6,6 +6,19 @@
 
 ![演示 / Demo](docs/images/tools-demo.gif)
 
+## 界面预览
+
+<p>
+<img src="docs/images/panel-gateway.png" width="300" alt="网关面板">
+<img src="docs/images/panel-danger-policy.png" width="300" alt="高危操作策略">
+</p>
+
+网关面板：运行状态、对外地址（本机 / 公网）、令牌与网关设置，一屏管完。高危操作可在面板里设为全部允许 / 弹窗确认 / 全部禁止。
+
+<img src="docs/images/panel-danger-approval.png" width="560" alt="高危操作批准弹窗">
+
+选「弹窗确认」时，高危调用会先停住，面板弹出批准框显示工具名与具体内容，点允许才执行，90 秒超时自动拒绝。
+
 **English** — Turn a Windows PC into a network MCP server for DeepSeek Harness (DSH): files, shell, full desktop control, real browser automation and DSH task delegation behind a bearer token — 57 tools, managed from a built-in panel with connection history, per-tool toggles, a high-risk approval policy, security logs and one-click self-update. Works with any MCP client, not just DSH. Full English documentation: [docs/DETAIL.en.md](docs/DETAIL.en.md). A live, captured tool-usage walkthrough is in [docs/DEMO.md](docs/DEMO.md).
 
 ## 功能总览
