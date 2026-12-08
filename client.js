@@ -194,16 +194,10 @@ window.__ModuleLoader__.load({
         publicHost: status.settings.publicHost || '',
         dir: status.settings.dir,
         autostart: Boolean(status.settings.autostart),
-        browserExe: status.settings.browserExe || 'auto',
         browserHeadless: Boolean(status.settings.browserHeadless),
-        browserFresh: Boolean(status.settings.browserFresh),
-        browserDailyProfile: Boolean(status.settings.browserDailyProfile),
         dangerPolicy: status.settings.dangerPolicy || 'allow',
       };
       const setDraft = setEdited;
-      const detectedBrowsers = status.browsers || [{ id: 'edge', name: 'Microsoft Edge' }, { id: 'chrome', name: 'Google Chrome' }];
-      const browserOpts = [h('option', { value: 'auto' }, '自动（按顺序找可用的）')].concat(detectedBrowsers.map((b) => h('option', { value: b.id }, b.name)));
-      if (draft.browserExe !== 'auto' && !detectedBrowsers.some((b) => b.id === draft.browserExe)) browserOpts.push(h('option', { value: draft.browserExe }, draft.browserExe + '（未检测到）'));
       const running = Boolean(status.running);
       const endpoints = status.endpoints;
       const conn = status.connections || null;
@@ -334,22 +328,14 @@ window.__ModuleLoader__.load({
           h('div', { style: css.hint }, '高危操作指：执行命令、删除/写入/移动文件、结束进程、运行 DSH 任务、页面执行脚本。选「弹窗确认」时这类调用会先弹窗显示具体内容，点允许才执行（90 秒不批自动拒绝）；选「全部禁止」则直接拒绝。当前网关策略：' + (conn && conn.dangerPolicy ? conn.dangerPolicy : '未知') + '。保存后立即对运行中的网关生效，无需重启。'),
           h('div', { style: css.label }, '浏览器设置'),
           h('div', { style: css.field },
-            h('span', { style: { ...css.label, minWidth: 96 } }, '默认浏览器'),
-            h('select', { value: draft.browserExe, onChange: (e) => setDraft({ ...draft, browserExe: e.target.value }), style: { flex: 1, padding: '4px 6px' } }, ...browserOpts),
-          ),
-          h('div', { style: css.field },
             h('span', { style: { ...css.label, minWidth: 96 } }, '无头模式'),
             h('input', { type: 'checkbox', checked: draft.browserHeadless, onChange: (e) => setDraft({ ...draft, browserHeadless: e.target.checked }) }),
           ),
-          h('div', { style: css.field },
-            h('span', { style: { ...css.label, minWidth: 96 } }, '每次新开浏览器'),
-            h('input', { type: 'checkbox', checked: draft.browserFresh, onChange: (e) => setDraft({ ...draft, browserFresh: e.target.checked }) }),
-          ),
-          h('div', { style: css.hint }, '上面三个选项互相独立，可以同时勾选。默认浏览器：自动列出这台电脑已安装的浏览器。无头模式：浏览器不显示窗口。每次新开浏览器：每次启动先关掉已在运行的受控浏览器再启动一个干净的（否则复用正在运行的那个）。受控浏览器始终使用网关自己的独立配置目录（不是你的日常 QQ/Edge/Chrome 那份），所以它打开时没有你日常浏览器里的登录状态，这是刻意设计：插件绝不会读写你的浏览器配置文件，你的账号与登录态不受影响，也不需要关闭日常浏览器。'),
+          h('div', { style: css.hint }, '勾选后浏览器不显示窗口'),
           h('div', { style: css.row },
             h('button', { style: css.button(true, false), disabled: busy, onClick: () => run('保存设置', () => post('/settings', {
               port: Number(draft.port), host: draft.host, timeoutMs: Number(draft.timeoutMs),
-              maxBytes: Number(draft.maxBytes), publicHost: draft.publicHost, dir: draft.dir, autostart: draft.autostart, browserExe: draft.browserExe, browserHeadless: draft.browserHeadless, browserFresh: draft.browserFresh, browserDailyProfile: draft.browserDailyProfile, dangerPolicy: draft.dangerPolicy,
+              maxBytes: Number(draft.maxBytes), publicHost: draft.publicHost, dir: draft.dir, autostart: draft.autostart, browserHeadless: draft.browserHeadless, dangerPolicy: draft.dangerPolicy,
             })).then(() => setEdited(null)) }, '保存设置'),
           ),
           h('div', { style: css.hint }, '修改端口、监听地址或浏览器设置后需重启网关才会生效；浏览器设置在下一次启动受控浏览器时应用。'),

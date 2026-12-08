@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export const APP = { name: "dsh-mcp-anywhere", version: "1.4.0" };
+export const APP = { name: "dsh-mcp-anywhere", version: "1.4.1" };
 
 const STATE_DIR = process.env.DSH_MCP_STATE_DIR || join(homedir(), ".dsh", "dsh-mcp-anywhere");
 
@@ -50,12 +50,10 @@ export function loadConfig() {
     /** Per-command / per-task wall clock ceiling. */
     timeoutMs: Number(process.env.DSH_MCP_TIMEOUT_MS || 120000),
     maxBytes: Number(process.env.DSH_MCP_MAX_BYTES || 1024 * 1024),
-    /** Controlled-browser behavior, set from the panel's browser settings. */
+    /** Controlled browser: always the system default (first available
+     * Chromium). The only panel option is headless on/off. */
     browser: {
-      exe: process.env.DSH_MCP_BROWSER_EXE_KIND || "auto",
       headless: process.env.DSH_MCP_BROWSER_HEADLESS === "1",
-      fresh: process.env.DSH_MCP_BROWSER_FRESH === "1",
-      dailyProfile: process.env.DSH_MCP_BROWSER_DAILY === "1",
     },
   };
 }

@@ -131,12 +131,7 @@ class Cdp {
 
 function browserSettings(config) {
   const b = (config && config.browser) || {};
-  return {
-    exe: typeof b.exe === "string" && b.exe ? b.exe : "auto",
-    headless: !!b.headless,
-    fresh: !!b.fresh,
-    dailyProfile: !!b.dailyProfile,
-  };
+  return { headless: !!b.headless };
 }
 
 // --- Registry fallback -----------------------------------------------------
@@ -199,11 +194,82 @@ function exeFromRegistry(browser, scan) {
   return null;
 }
 
-function findExe(kind) {
+// --- Windows default browser -------------------------------------------
+// The controlled browser is whatever the user set as the Windows default
+// browser (per-user http/https UserChoice ProgId), as long as it is a
+// Chromium-family browser this gateway can drive. Anything else (Firefox,
+// an unknown ProgId, a missing exe) falls back to the preference order.
+let defaultKindCache;
+let defaultProgIdCache;
+function defaultBrowserProgId() {
+  if (defaultProgIdCache !== undefined) return defaultProgIdCache;
+  defaultProgIdCache = null;
+  for (const scheme of ["https", "http"]) {
+    try {
+      const out = execFileSync("reg.exe", ["query", "HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\" + scheme + "\\UserChoice", "/v", "ProgId"], { timeout: 5000, windowsHide: true, encoding: "utf8" });
+      const m = /ProgId\s+REG_SZ\s+(\S+)/.exec(out);
+      if (m) { defaultProgIdCache = m[1]; break; }
+    } catch { /* keep looking */ }
+  }
+  return defaultProgIdCache;
+}
+
+function defaultBrowserKind() {
+  const progId = defaultBrowserProgId();
+  if (!progId) return null;
+  const p = progId.toLowerCase();
+  const rules = [
+    [/^msedge/, "edge"],
+    [/^chromehtml/, "chrome"],
+    [/^chromebhtml/, "chrome-beta"],
+    [/^chromesshtm/, "chrome-canary"],
+    [/^brave/, "brave"],
+    [/^vivaldi/, "vivaldi"],
+    [/^opera/, "opera"],
+    [/^qqbrowser/, "qq"],
+    [/^360chrome x|^360chromex/, "360x"],
+    [/^360/, "360"],
+  ];
+  for (const [re, id] of rules) if (re.test(p) && BROWSER_BY_ID[id]) return id;
+  return null;
+}
+
+// Resolve the default browser's exe from its ProgId's open command. This
+// finds browsers installed in non-standard locations (e.g. D:\QQBrowser),
+// which the standard-path probe below would miss entirely.
+function defaultBrowserExe() {
+  const progId = defaultBrowserProgId();
+  if (!progId) return null;
+  try {
+    const out = execFileSync("reg.exe", ["query", "HKCR\\" + progId + "\\shell\\open\\command", "/ve"], { timeout: 5000, windowsHide: true, encoding: "utf8" });
+    const m = /REG_SZ\s+"([^"]+\.exe)"/i.exec(out) || /REG_SZ\s+(\S+\.exe)/i.exec(out);
+    if (m && existsSync(m[1])) return { path: m[1], kind: defaultBrowserKind() || "custom" };
+  } catch { /* no open command registered */ }
+  return null;
+}
+
+// Is the user's everyday browser (not a controlled instance) running?
+// Controlled instances always carry --remote-debugging-port in their main
+// process command line; everyday instances never do.
+async function dailyBrowserRunning(kind) {
+  const entry = BROWSER_BY_ID[kind];
+  if (!entry) return false;
+  const script = "(Get-CimInstance Win32_Process -Filter \"Name='" + entry.exeName + "'\" -ErrorAction SilentlyContinue).CommandLine | Out-String";
+  try {
+    const r = await runProcess("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], { timeoutMs: 20000, maxBytes: 200000 });
+    const mains = (r.stdout || "").split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.includes("--type="));
+    return mains.some((l) => !l.includes("--remote-debugging-port"));
+  } catch { return false; }
+}
+
+function findExe() {
   if (process.env.DSH_BROWSER_EXE && existsSync(process.env.DSH_BROWSER_EXE)) {
     return { path: process.env.DSH_BROWSER_EXE, kind: "custom" };
   }
-  const kinds = kind && kind !== "auto" && BROWSER_BY_ID[kind] ? [kind] : BROWSER_ORDER;
+  const defExe = defaultBrowserExe();
+  if (defExe) return defExe;
+  const def = defaultBrowserKind();
+  const kinds = def ? [def, ...BROWSER_ORDER.filter((x) => x !== def)] : BROWSER_ORDER;
   for (const k of kinds) {
     for (const p of BROWSER_BY_ID[k].exePaths) if (p && existsSync(p)) return { path: p, kind: k };
   }
@@ -453,24 +519,8 @@ async function connectTo(port) {
 async function ensureBrowser(config, { allowFresh = false } = {}) {
   const bs = browserSettings(config);
   state.settings = bs;
-  // Fresh mode restarts the browser on browser_launch only. Other tools
-  // must reuse the running browser, or every call would wipe the page.
-  if (bs.fresh && allowFresh) {
-    // "New browser every time": close whatever controlled browser exists,
-    // including an orphan from a previous gateway run, then start clean.
-    await closeBrowser();
-    for (const port of PORTS) {
-      const v = await fetchJson(`http://127.0.0.1:${port}/json/version`, 1000);
-      if (v && v.webSocketDebuggerUrl) {
-        try {
-          const c = new Cdp(v.webSocketDebuggerUrl);
-          await c.connect();
-          await c.send("Browser.close", {}, undefined, 4000);
-        } catch { /* not ours or already gone */ }
-      }
-    }
-    await new Promise((r) => setTimeout(r, 800));
-  }
+  // The running controlled browser is always reused; browser_launch
+  // reattaches to it instead of restarting it.
   if (state.conn && state.proc && state.proc.exitCode === null) {
     await refreshPages().catch(() => {});
     return state;
@@ -481,7 +531,7 @@ async function ensureBrowser(config, { allowFresh = false } = {}) {
   }
   state.downloadsDir = join(config.stateDir, "browser-downloads");
   mkdirSync(state.downloadsDir, { recursive: true });
-  if (!(bs.fresh && allowFresh)) {
+  {
     // Reattach to a still-running controlled browser (e.g. the gateway restarted).
     for (const port of PORTS) {
       const v = await fetchJson(`http://127.0.0.1:${port}/json/version`, 1200);
@@ -489,7 +539,7 @@ async function ensureBrowser(config, { allowFresh = false } = {}) {
         try {
           await connectTo(port);
           if (!state.exe) {
-            const f = findExe(bs.exe);
+            const f = findExe();
             if (f) { state.exe = f.path; state.browserKind = f.kind; }
           }
           return state;
@@ -497,7 +547,7 @@ async function ensureBrowser(config, { allowFresh = false } = {}) {
       }
     }
   }
-  const found = findExe(bs.exe);
+  const found = findExe();
   if (!found) throw new Error("No supported Chromium browser was found on this PC");
   state.exe = found.path;
   state.browserKind = found.kind;
@@ -509,9 +559,6 @@ async function ensureBrowser(config, { allowFresh = false } = {}) {
   state.profileKind = "gateway";
   state.profileNote = null;
   state.profileDir = join(config.stateDir, "browser-profile");
-  if (bs.dailyProfile) {
-    state.profileNote = "已忽略旧的「默认目录」设置：受控浏览器始终使用网关自带配置，不读写你浏览器的配置文件";
-  }
   // One launch attempt against `profileDir`. Chromium reuses the user-data dir
   // it is given; when that dir is already owned by the daily browser our
   // process either exits or is absorbed by the running instance, and the debug
@@ -856,10 +903,32 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_launch",
     {
       title: "Launch the controlled browser",
-      description: "Launch (or reattach to) the gateway's own Chromium browser (Edge or Chrome) with a persistent profile stored in the gateway state dir: logins survive restarts, and the window is visible so the user can take over or sign in manually at any time. This is a separate browser profile, not the user's everyday browser. Optionally navigate to a URL. Pass context (a name) to work in an isolated browser context: its pages, cookies and storage are kept separate from the persistent default context, so parallel tasks do not disturb each other; omit context to return to the default context.",
+      description: "Open a page in the user's default Chromium browser. If that browser is already running as the user's everyday browser, the URL opens as a new tab in its existing window (with the user's logins; the result says openedIn=daily-browser and controlled=false, and the other browser tools cannot see that tab). Otherwise launch (or reattach to) the gateway's controlled instance with its own persistent profile in the gateway state dir. Optionally navigate to a URL. Pass context (a name) to work in an isolated browser context in the controlled instance; omit context for the default context.",
       inputSchema: { url: z.string().optional().describe("Optional URL to open after launch"), context: z.string().optional().describe("Isolated context name to create or switch to; omit for the default context") },
     },
     wrap(async ({ url, context }) => {
+      const target0 = url ? (/^(https?|file):\/\//i.test(url) ? url : "https://" + url) : null;
+      // If the user's everyday browser is already running, open the page as
+      // a new tab in that window instead of starting a separate controlled
+      // instance: the tab carries the user's logins, but no CDP control.
+      if (!context && !browserSettings(config).headless) {
+        const found0 = findExe();
+        if (found0 && BROWSER_BY_ID[found0.kind] && (await dailyBrowserRunning(found0.kind))) {
+          const tabUrl = target0 || "about:blank";
+          const p0 = spawn(found0.path, [tabUrl], { detached: true, stdio: "ignore" });
+          p0.unref();
+          await new Promise((r) => setTimeout(r, 1000));
+          return text({
+            running: true,
+            openedIn: "daily-browser",
+            controlled: false,
+            browser: found0.kind,
+            exe: found0.path,
+            url: tabUrl,
+            note: "目标浏览器已经在运行，已在它现有的窗口里新建标签页，带你的登录状态。这个标签页不在受控浏览器里，browser_read / browser_click / browser_fill 等工具无法读取或操控它；需要全程操控页面时，请先完全关闭该浏览器，再调用 browser_launch 以受控实例打开。",
+          });
+        }
+      }
       await ensureBrowser(config, { allowFresh: true });
       const target = url ? (/^(https?|file):\/\//i.test(url) ? url : "https://" + url) : null;
       if (typeof context === "string" && context.trim()) {
@@ -900,7 +969,6 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
         mode: {
           browser: state.browserKind || null,
           headless: !!(state.settings && state.settings.headless),
-          fresh: !!(state.settings && state.settings.fresh),
           profile: state.profileKind || "gateway",
           profileNote: state.profileNote || undefined,
         },

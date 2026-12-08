@@ -396,7 +396,7 @@ export function buildServer(config) {
       "gateway_tools",
       {
         title: "Reveal gateway tools (lazy entry)",
-        description: "Reveal this PC gateway's tools for the session. Lazy loading is on, so only this entry is visible until you call it. Categories - files: list_dir, read_text, write_text, stat_path, search_text, move_path, copy_path, delete_path, find_files, file_hash, zip_compress, zip_extract; shell and DSH: shell, dsh_run, dsh_sessions, sys_info; desktop: screenshot, screenshot_window, ui_tree, find_on_screen, screen_info, mouse_move, mouse_click, mouse_drag, mouse_scroll, type_text, key_press, list_windows, focus_window, window_control, open_app, list_processes, kill_process, clipboard_get, clipboard_set, notify, wait, find_color, find_image; browser: browser_launch, browser_pages, browser_navigate, browser_read, browser_click, browser_fill, browser_keys, browser_eval, browser_screenshot, browser_wait, browser_upload, browser_downloads, browser_pdf, browser_network, browser_cookies, browser_hover, browser_drag, browser_emulate. Call with no arguments to reveal all tools, or pass query (a word from a tool name or description, e.g. screenshot) or names to reveal only what you need. Revealed tools join your tool list from the next step and stay available until the session ends.",
+        description: "Reveal this PC gateway's tools for the session. Lazy loading is on, so only this entry is visible until you call it. Categories - files: list_dir, read_text, write_text, stat_path, search_text, move_path, copy_path, delete_path, find_files, file_hash, zip_compress, zip_extract; shell and DSH: shell, dsh_run, dsh_sessions, sys_info; desktop: screenshot, screenshot_window, ui_tree, find_on_screen, screen_info, mouse_move, mouse_click, mouse_drag, mouse_scroll, type_text, key_press, list_windows, focus_window, window_control, open_app, list_processes, kill_process, clipboard_get, clipboard_set, notify, wait, find_color, find_image; browser: browser_launch, browser_pages, browser_navigate, browser_read, browser_click, browser_fill, browser_keys, browser_eval, browser_screenshot, browser_wait, browser_upload, browser_downloads, browser_pdf, browser_network, browser_cookies, browser_hover, browser_drag, browser_emulate. Call with no arguments to reveal all tools, or pass query (a word from a tool name or description, e.g. screenshot) or names to reveal only what you need. Revealed tools join your tool list from the next step and stay available until the session ends. Session errors: if any call fails with a no-session error (for example 'a kicked session must reconnect'), your session expired - the gateway sweeps sessions idle for 30 minutes, restarts drop all sessions, and the owner can kick a session from the panel. Do not investigate ports, services or config files; simply reconnect (send initialize again), call gateway_tools once more, and retry the failed tool. Multiple sessions may use this gateway at the same time; a new session never disconnects an existing one. Sessions from this machine itself (the local DSH bridge) get every tool revealed automatically at connect time and do not need this call.",
         inputSchema: {
           query: z.string().optional().describe("Only reveal tools whose name or description contains this text"),
           names: z.array(z.string()).optional().describe("Only reveal these tool names"),
@@ -546,6 +546,7 @@ export function createApp(config) {
     const started = Date.now();
     const sidHeader = typeof req.headers["mcp-session-id"] === "string" ? req.headers["mcp-session-id"] : null;
     const isInitialize = req.body?.method === "initialize";
+    const staleRequest = !isInitialize && typeof req.body?.method === "string" && !req.body.method.startsWith("notifications/") && req.body?.id !== undefined && req.body?.id !== null;
     let transport = sidHeader ? transports.get(sidHeader) : undefined;
     let server = null;
     let sessionId = sidHeader;
@@ -600,10 +601,30 @@ export function createApp(config) {
     });
     try {
       if (!transport) {
-        if (!isInitialize) {
-          res.status(400).json({ jsonrpc: "2.0", error: { code: -32000, message: "no session: send an initialize request first; a kicked session must reconnect" }, id: null });
+        if (staleRequest) {
+          // Session resurrection: a real request (one carrying a JSON-RPC
+          // id) arrived with a session id this gateway no longer knows -
+          // the id died with a gateway restart, the idle sweep, or a panel
+          // kick. The local DSH bridge's client object outlives all of
+          // those and surfaces the resulting 404 to its model as a fatal
+          // error instead of quietly re-initializing, so the request is
+          // replayed on a replacement session behind the client's back
+          // (see resurrectRelay) and its response relayed back. A client
+          // that adopts the new session id from the response keeps using
+          // that session; one that keeps the dead id simply resurrects
+          // again on its next call.
+          if (await resurrectRelay(req, res)) return;
+        }
+        if (!transport && !isInitialize) {
+          // MCP spec: an unknown/expired session must answer 404 so the client
+          // re-initializes. A 400 leaves the client permanently stuck on a
+          // session id the gateway already swept away. (Real requests with a
+          // stale id never reach this branch: they are resurrected above.
+          // What lands here is notifications and id-less posts.)
+          res.status(404).json({ jsonrpc: "2.0", error: { code: -32000, message: "no session: send an initialize request first; a kicked or expired session must reconnect (sessions expire after 30 min idle, on gateway restart, or when kicked from the panel; reconnecting never affects other sessions)" }, id: null });
           return;
         }
+        if (!transport) {
         server = buildServer(config);
         applyDisabled(server);
         liveServers.add(server);
@@ -613,6 +634,17 @@ export function createApp(config) {
             sessionId = sid;
             transports.set(sid, transport);
             sessions.set(sid, { id: sid, ip: clientIp, userAgent, client: clientInfo, connectedAt: new Date().toISOString(), lastSeen: new Date().toISOString(), requests: 0, lastTool: null, ops: [] });
+            if (lazyEnabled && (clientIp === "127.0.0.1" || clientIp === "::1")) {
+              // Local clients are the owner's own DSH bridge and scripts on
+              // this machine: reveal every tool right away so their agents
+              // can call tools directly, with no gateway_tools ritual.
+              // Remote sessions keep the lazy flow.
+              for (const n of Object.keys(server.__toolHandles || {})) {
+                if (n === "gateway_tools" || disabledTools.has(n)) continue;
+                server.__toolHandles[n].enable();
+                if (server.__lazyHiddenSet) server.__lazyHiddenSet.delete(n);
+              }
+            }
           },
         });
         transport.onclose = () => {
@@ -621,6 +653,7 @@ export function createApp(config) {
           if (server) { liveServers.delete(server); server.close().catch(() => {}); }
         };
         await server.connect(transport);
+        }
       }
       const originalWrite = res.write;
       const originalEnd = res.end;
@@ -639,11 +672,56 @@ export function createApp(config) {
     }
   });
 
+  // Serve a request whose session id is unknown by replaying it through
+  // this same endpoint on a freshly initialized loopback session, then
+  // relaying the response back to the original caller. Every step is a
+  // real HTTP request through the normal path: the SDK's transport
+  // bridges Node and Web Standard requests internally and does not
+  // tolerate being served a request minted for a different transport
+  // (it answers "Session not found"), so the replay is what makes the
+  // resurrection transparent. The replacement session is created from
+  // loopback, so the local auto-reveal applies to it. Returns false when
+  // anything fails, in which case the caller falls back to the spec 404.
+  const resurrectRelay = async (req, res) => {
+    const port = req.socket?.localPort;
+    if (!port) return false;
+    const headers = {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}),
+    };
+    const initRes = await fetch("http://127.0.0.1:" + port + "/mcp", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: "gateway-resurrect", method: "initialize",
+        params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "gateway-resurrected-session", version: "1.0" } },
+      }),
+    }).catch(() => null);
+    if (!initRes) return false;
+    const newSid = initRes.headers.get("mcp-session-id");
+    try { await initRes.text(); } catch {}
+    if (!newSid) return false;
+    const callRes = await fetch("http://127.0.0.1:" + port + "/mcp", {
+      method: "POST",
+      headers: { ...headers, "mcp-session-id": newSid, "mcp-protocol-version": "2025-03-26" },
+      body: JSON.stringify(req.body),
+    }).catch(() => null);
+    if (!callRes) return false;
+    const text = await callRes.text().catch(() => "");
+    res.writeHead(callRes.status, {
+      "content-type": callRes.headers.get("content-type") || "application/json",
+      "mcp-session-id": newSid,
+    });
+    res.end(text);
+    return true;
+  };
+
   const routeToSession = async (req, res) => {
     const sid = req.headers["mcp-session-id"];
     const t = typeof sid === "string" ? transports.get(sid) : undefined;
     if (!t) {
-      res.status(400).json({ jsonrpc: "2.0", error: { code: -32000, message: "no session" }, id: null });
+      res.status(404).json({ jsonrpc: "2.0", error: { code: -32000, message: "no session: reconnect with an initialize request first (the session expired or was kicked; reconnecting never affects other sessions)" }, id: null });
       return;
     }
     await t.handleRequest(req, res);

@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir, DEFAULT_DIR } from "./gateway.js";
-import { BROWSER_IDS } from "./browsers.js";
 
 const FILE = "settings.json";
 
@@ -15,14 +14,8 @@ export const DEFAULTS = {
   publicHost: "",
   /** Directory holding the gateway program. */
   dir: DEFAULT_DIR,
-  /** Which browser the gateway's browser tools drive: auto | edge | chrome. */
-  browserExe: "auto",
   /** Launch the controlled browser headless (no visible window). */
   browserHeadless: false,
-  /** Every browser_launch starts a brand-new browser instance. */
-  browserFresh: false,
-  /** Legacy flag from older builds; ignored. The gateway never opens the user's own profile. */
-  browserDailyProfile: false,
   /** How high-risk tools are gated: allow | prompt (panel approval) | deny. */
   dangerPolicy: "allow",
 };
@@ -62,14 +55,7 @@ export function normalize(patch = {}) {
     if (!dir) throw new Error("网关目录不能为空");
     next.dir = dir;
   }
-  if (patch.browserExe !== undefined) {
-    const exe = String(patch.browserExe).trim().toLowerCase();
-    if (!["auto", ...BROWSER_IDS].includes(exe)) throw new Error("未知浏览器: " + exe);
-    next.browserExe = exe;
-  }
   if (patch.browserHeadless !== undefined) next.browserHeadless = Boolean(patch.browserHeadless);
-  if (patch.browserFresh !== undefined) next.browserFresh = Boolean(patch.browserFresh);
-  if (patch.browserDailyProfile !== undefined) next.browserDailyProfile = Boolean(patch.browserDailyProfile);
   if (patch.dangerPolicy !== undefined) {
     const p = String(patch.dangerPolicy).trim().toLowerCase();
     if (!["allow", "prompt", "deny"].includes(p)) throw new Error("未知高危策略: " + p);
@@ -85,7 +71,11 @@ export function loadSettings() {
     const raw = JSON.parse(readFileSync(file, "utf8"));
     // Keep keys this build does not know about, so a newer settings file
     // survives an older host (and vice versa) instead of being wiped.
-    return { ...DEFAULTS, ...raw, ...normalize(raw) };
+    const merged = { ...DEFAULTS, ...raw, ...normalize(raw) };
+    // Legacy browser-choice keys are gone: the gateway always uses the
+    // system default browser and only the headless toggle remains.
+    delete merged.browserExe; delete merged.browserFresh; delete merged.browserDailyProfile;
+    return merged;
   } catch {
     return { ...DEFAULTS };
   }
