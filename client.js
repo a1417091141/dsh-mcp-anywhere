@@ -275,6 +275,7 @@ window.__ModuleLoader__.load({
           endpoints && endpoints.public
             ? h(Copyable, { label: '外网地址', value: endpoints.public, mono: true })
             : h('div', { style: css.hint }, '未探测到公网地址；可在下方「公网地址」手动填写。'),
+          endpoints && endpoints.boundDomain ? h('div', { style: css.hint }, '已自动检测到本机绑定的域名（' + (endpoints.boundSource || '隧道/反代') + '），优先使用域名；IP 直连地址：' + (endpoints.ipUrl || '无')) : null,
           endpoints && endpoints.ipv6 && endpoints.ipv6.length ? endpoints.ipv6.map((u, i) => h(Copyable, { key: u, label: 'IPv6 地址' + (endpoints.ipv6.length > 1 ? ' ' + (i + 1) : ''), value: u, mono: true })) : null,
           endpoints && endpoints.ipv6 && endpoints.ipv6.length ? h('div', { style: css.hint }, 'IPv6 地址由运营商和路由器分配，重新拨号或过一段时间可能会变，连不上时回这里复制最新地址。') : null,
           h('div', { style: css.row },

@@ -3,3 +3,4 @@ node_modules/
 *.bak
 CHANGELOG.md
 docs/RELEASING.md
+*.tgz

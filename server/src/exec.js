@@ -8,6 +8,8 @@ const GBK = (() => {
 /**
  * Windows tools still emit GBK; a strict utf8 decode turns that into U+FFFD.
  * Prefer utf8, fall back to gbk only when the bytes are clearly not utf8.
+ * This must run on the COMPLETE output: decoding chunk by chunk mangles any
+ * multi-byte character that happens to straddle a chunk boundary.
  */
 function decode(buffer) {
   const utf8 = UTF8.decode(buffer);
@@ -21,9 +23,25 @@ const SHELLS = {
   powershell: (cmd) => ({ file: "powershell.exe", args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", cmd] }),
 };
 
+/** Kill the child and, on Windows, its whole process tree: cmd.exe alone
+ * dying would leave grandchildren (node, browsers, build tools) running. */
+function killTree(child) {
+  if (process.platform === "win32" && child.pid) {
+    try {
+      const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      killer.on("error", () => { try { child.kill("SIGKILL"); } catch {} });
+      // If taskkill itself stalls, still force the direct child down.
+      setTimeout(() => { try { child.kill("SIGKILL"); } catch {} }, 3000).unref?.();
+      return;
+    } catch {}
+  }
+  try { child.kill("SIGKILL"); } catch {}
+}
+
 /**
  * Run one command in a fresh child process. Output is capped at maxBytes so a
- * chatty command cannot blow up the MCP response.
+ * chatty command cannot blow up the MCP response. Chunks are accumulated as
+ * raw bytes and decoded once at the end (see decode()).
  */
 export function runProcess(file, args, { cwd, timeoutMs, maxBytes, env }) {
   return new Promise((resolve) => {
@@ -33,27 +51,33 @@ export function runProcess(file, args, { cwd, timeoutMs, maxBytes, env }) {
       windowsHide: true,
       shell: false,
     });
-    let out = "";
-    let err = "";
+    const outChunks = [];
+    const errChunks = [];
+    let outBytes = 0;
+    let errBytes = 0;
     let truncated = false;
     let timedOut = false;
-    const cap = (chunk, current) => {
-      if (current.length >= maxBytes) { truncated = true; return current; }
-      const next = current + decode(chunk);
-      if (next.length > maxBytes) { truncated = true; return next.slice(0, maxBytes); }
-      return next;
+    const push = (chunks, size, chunk) => {
+      if (size >= maxBytes) { truncated = true; return size; }
+      const room = maxBytes - size;
+      if (chunk.length > room) { chunks.push(chunk.subarray(0, room)); truncated = true; return maxBytes; }
+      chunks.push(chunk);
+      return size + chunk.length;
     };
-    child.stdout.on("data", (c) => { out = cap(c, out); });
-    child.stderr.on("data", (c) => { err = cap(c, err); });
+    child.stdout.on("data", (c) => { outBytes = push(outChunks, outBytes, c); });
+    child.stderr.on("data", (c) => { errBytes = push(errChunks, errBytes, c); });
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGKILL");
+      killTree(child);
     }, timeoutMs);
     const finish = (exitCode) => {
       clearTimeout(timer);
-      resolve({ exitCode, stdout: out, stderr: err, truncated, timedOut });
+      resolve({ exitCode, stdout: decode(Buffer.concat(outChunks)), stderr: decode(Buffer.concat(errChunks)), truncated, timedOut });
     };
-    child.on("error", (e) => finish(null, (err += "\n" + e.message)));
+    child.on("error", (e) => {
+      errChunks.push(Buffer.from("\n" + e.message, "utf8"));
+      finish(null);
+    });
     child.on("close", finish);
   });
 }

@@ -47,9 +47,15 @@ export async function runTask(config, { task, sessionId, json = false, permissio
   return { ...result, task, sessionId: sessionId ?? null, durationMs: Date.now() - started };
 }
 
-/** Probe the launcher without burning a whole task: --help exits immediately. */
+/** Probe the launcher without burning a whole task: --help exits immediately.
+ * The answer only changes when DSH is reinstalled, so it is cached for a few
+ * minutes instead of spawning the launcher on every sys_info call. */
+let probeCache = { at: 0, key: "", value: null };
+const PROBE_TTL_MS = 5 * 60 * 1000;
 export async function probeDsh(config) {
   const l = launcher(config);
+  const cacheKey = l.exe + "|" + l.cli + "|" + config.dshProfile;
+  if (probeCache.value && probeCache.key === cacheKey && Date.now() - probeCache.at < PROBE_TTL_MS) return probeCache.value;
   const { file, args } = dshArgs(config, ["--help"]);
   const result = await runProcess(file, args, {
     cwd: config.root,
@@ -58,13 +64,15 @@ export async function probeDsh(config) {
     env: { ELECTRON_RUN_AS_NODE: "1" },
   });
   // The CLI lives inside app.asar, which plain fs cannot see, so judge by a real run.
-  return {
+  const value = {
     available: result.exitCode === 0 && /Usage:/.test(result.stdout),
     exe: l.exe,
     cli: l.cli,
     profile: config.dshProfile,
     usable: result.exitCode === 0 && /Usage:/.test(result.stdout),
   };
+  probeCache = { at: Date.now(), key: cacheKey, value };
+  return value;
 }
 
 export async function listSessions({ limit = 50 } = {}) {

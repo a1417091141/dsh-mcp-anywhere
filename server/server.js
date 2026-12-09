@@ -8,7 +8,7 @@ const listener = app.listen(config.port, config.host, () => {
   const line = [
     "dsh-mcp-anywhere up",
     "  url    http://" + config.host + ":" + config.port + "/mcp",
-    "  token  " + config.token + "  (" + config.tokenSource + ")",
+    "  token  " + (config.token.length > 8 ? config.token.slice(0, 4) + "\u2026" + config.token.slice(-4) : "****") + "  (" + config.tokenSource + ")",
     "  root   " + config.root,
     "  dsh    " + config.dshExe + "  profile=" + config.dshProfile,
   ];

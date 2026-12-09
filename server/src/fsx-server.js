@@ -3,6 +3,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import express from "express";
 import { appendFileSync, createReadStream, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFile, rename } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -75,15 +76,26 @@ function failure(error) {
   return { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] };
 }
 
+/** Tools that only read: annotated with readOnlyHint so MCP clients may
+ * auto-approve them. Anything that writes, moves, executes or interacts
+ * stays unannotated. Applied centrally in registerTool below, so tools from
+ * desktop.js / browser.js are covered by name as well. */
+const READONLY_TOOLS = new Set([
+  "sys_info", "list_dir", "read_text", "stat_path", "search_text", "find_files", "file_hash", "dsh_sessions",
+  "screen_info", "screenshot", "screenshot_window", "list_windows", "list_processes", "clipboard_get",
+  "find_on_screen", "find_color", "find_image", "ui_tree",
+  "browser_pages", "browser_read", "browser_screenshot", "browser_network", "browser_cookies", "browser_downloads",
+]);
+
 export function buildServer(config) {
-  const server = new McpServer({ name: APP.name, version: APP.version });
+  const server = new McpServer({ name: APP.name, version: APP.version }, { instructions: "Session discipline: initialize once, then reuse the returned Mcp-Session-Id for every later call on this connection. Do not re-initialize per call: each initialize adds a new connector record on the host gateway panel. Sessions expire after 30 minutes idle; re-initialize only after a session error or expiry. Prefer batching related work into fewer, larger calls over many small probes." });
   const registered = [];
   const handles = {};
   const descriptions = {};
   const registerTool = (name, definition, handler) => {
     registered.push(name);
     descriptions[name] = definition.description || "";
-    handles[name] = server.registerTool(name, definition, async (...a) => {
+    handles[name] = server.registerTool(name, READONLY_TOOLS.has(name) ? { ...definition, annotations: { ...(definition.annotations || {}), readOnlyHint: true } } : definition, async (...a) => {
       if (disabledTools.has(name)) return failure("工具 " + name + " 已被网关管理员禁用（在 MCP 面板里可重新启用）。");
       const gate = await gateDangerous(name, a[0]);
       if (gate) return gate;
@@ -438,6 +450,29 @@ export function createApp(config) {
   const clients = new Map();
   const persistFile = config.stateDir ? join(config.stateDir, "calls-log.json") : null;
   const fullLogFile = config.stateDir ? join(config.stateDir, "calls-full-log.jsonl") : null;
+  // Full call log: appended asynchronously (serialized through a promise
+  // chain, so the request path never blocks on disk) and rotated by size:
+  // calls-full-log.jsonl -> .1 -> .2 -> .3, the oldest is dropped.
+  const FULL_LOG_MAX = Number(process.env.DSH_MCP_LOG_MAX_BYTES || 10 * 1024 * 1024);
+  let fullLogSize = -1; // -1 = not statted yet
+  let fullLogChain = Promise.resolve();
+  const appendFullLog = (line) => {
+    if (!fullLogFile) return;
+    const bytes = Buffer.byteLength(line);
+    fullLogChain = fullLogChain.then(async () => {
+      try {
+        if (fullLogSize < 0) { try { fullLogSize = statSync(fullLogFile).size; } catch { fullLogSize = 0; } }
+        if (fullLogSize > 0 && fullLogSize + bytes > FULL_LOG_MAX) {
+          for (const [from, to] of [[fullLogFile + ".2", fullLogFile + ".3"], [fullLogFile + ".1", fullLogFile + ".2"], [fullLogFile, fullLogFile + ".1"]]) {
+            try { await rename(from, to); } catch {}
+          }
+          fullLogSize = 0;
+        }
+        await appendFile(fullLogFile, line);
+        fullLogSize += bytes;
+      } catch {}
+    });
+  };
   const authFailFile = config.stateDir ? join(config.stateDir, "auth-fails.json") : null;
   const authFails = [];
   if (authFailFile && existsSync(authFailFile)) {
@@ -569,8 +604,9 @@ export function createApp(config) {
         if (parts.length) { const joined = parts.join(""); entry.result = joined.length > 220 ? joined.slice(0, 220) : joined; }
       } catch {}
       toolLog.push(entry);
-      if (fullLogFile) { try { appendFileSync(fullLogFile, JSON.stringify(entry) + "\n"); } catch {} }
-      const clientKey = caller ? "token:" + caller : (userAgent || clientInfo?.name || clientIp);
+      appendFullLog(JSON.stringify(entry) + "\n");
+      const clientLabel = (clientInfo && clientInfo.name) || (sessionId ? ((sessions.get(sessionId) || {}).client || {}).name : null) || userAgent || null;
+      const clientKey = caller ? "token:" + caller + (clientLabel ? "|client:" + clientLabel : "") : (userAgent || clientInfo?.name || clientIp);
       const prev = clients.get(clientKey) || { ip: clientIp, ips: [], userAgent, client: clientInfo, firstSeen: entry.at, lastSeen: entry.at, requests: 0, lastMethod: null, lastTool: null, tools: {} };
       prev.ip = clientIp;
       if (prev.ipTotal == null) prev.ipTotal = (prev.ips || []).length;
@@ -796,7 +832,7 @@ export function createApp(config) {
     res.json({ size: buf.length, lines: content ? content.split("\n").filter(Boolean).length : 0, truncated: buf.length > MAX, content });
   });
   app.delete("/full-log", auth, (req, res) => {
-    if (fullLogFile) { try { writeFileSync(fullLogFile, ""); } catch {} }
+    if (fullLogFile) { try { writeFileSync(fullLogFile, ""); fullLogSize = 0; } catch {} }
     res.json({ ok: true, cleared: true });
   });
   app.post("/full-log/open", auth, (req, res) => {
