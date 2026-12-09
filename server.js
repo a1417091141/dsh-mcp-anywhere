@@ -1,5 +1,5 @@
-import { loadConfig } from "./src/config.js";
-import { createApp } from "./src/fsx-server.js";
+import { loadConfig } from "./src/gateway/config.js";
+import { createApp } from "./src/gateway/fsx-server.js";
 
 const config = loadConfig();
 const app = createApp(config);

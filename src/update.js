@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
-import { stateDir } from "./gateway.js";
+import { stateDir, resolveGatewayDir } from "./gateway.js";
 
 const REPO = "a1417091141/dsh-mcp-anywhere";
 const pluginRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -100,7 +100,7 @@ function updaterSource() {
     '      downloaded = sizeOk();',
     '      if (!downloaded) { let s = 0; try { s = fs.statSync(tgz).size; } catch {} log("download round " + round + " incomplete, bytes " + s); await sleep(3000); }',
     '    }',
-    '    if (!downloaded) { try { execSync(\'gh release download "\' + job.tag + \'" --repo "\' + job.repo + \'" --pattern "' + (job.assetName || "*.tgz") + '" --dir "\' + DIR + \'" --clobber\', { stdio: "ignore" }); const got = fs.readdirSync(DIR).find((f) => /\\.tgz$/i.test(f) && f !== "update.tgz"); if (got) fs.renameSync(path.join(DIR, got), tgz); downloaded = sizeOk(); } catch (e) { log("gh fallback failed " + ((e && e.message) || String(e))); } }',
+    '    if (!downloaded) { try { execSync(\'gh release download "\' + job.tag + \'" --repo "\' + job.repo + \'" --pattern "\' + (job.assetName || "*.tgz") + \'" --dir "\' + DIR + \'" --clobber\', { stdio: "ignore" }); const got = fs.readdirSync(DIR).find((f) => /\\.tgz$/i.test(f) && f !== "update.tgz"); if (got) fs.renameSync(path.join(DIR, got), tgz); downloaded = sizeOk(); } catch (e) { log("gh fallback failed " + ((e && e.message) || String(e))); } }',
     '    if (!downloaded) { try { const res = await fetch(job.url, { headers: { "user-agent": "dsh-mcp-anywhere-updater" } }); if (!res.ok) throw new Error("HTTP " + res.status); fs.writeFileSync(tgz, Buffer.from(await res.arrayBuffer())); downloaded = sizeOk(); } catch (e) { log("fetch fallback failed " + ((e && e.message) || String(e))); } }',
     '    if (!downloaded) throw new Error("download failed after all fallbacks");',
     '    log("downloaded " + fs.statSync(tgz).size + " bytes");',
@@ -112,9 +112,14 @@ function updaterSource() {
     '    const blender = listenerPid(9877);',
     '    try { const rows = execSync(\'tasklist /FI "IMAGENAME eq DeepSeek Harness.exe" /FO CSV /NH\', { encoding: "utf8" }); for (const row of rows.split(/\\r?\\n/)) { const m = row.match(/"(\\d+)"/g); if (!m || m.length < 1) continue; const pid = m[0].replace(/"/g, ""); if (String(process.pid) === pid) continue; if (blender && pid === blender) continue; try { execSync("taskkill /PID " + pid + " /T /F"); } catch {} } } catch {}',
     '    await sleep(2000);',
-    '    let rc = 0; try { execSync(\'robocopy "\' + staging + \'" "\' + PLUGIN + \'" /E /XD .git /NFL /NDL /NJH /NJS\', { stdio: "ignore" }); } catch (e) { rc = e.status || 0; }',
+'    let pnpmManaged = false;',
+'    try { pnpmManaged = PLUGIN.includes(".pnpm") || fs.realpathSync(PLUGIN).includes(".pnpm") || fs.existsSync(path.join(PLUGIN, "node_modules", ".pnpm")); } catch {}',
+'    const xdArgs = pnpmManaged ? "/XD .git node_modules" : "/XD .git";',
+'    log("install kind: " + (pnpmManaged ? "pnpm-managed (deps preserved)" : "standalone (deps bundled)"));',
+    '    let rc = 0; try { execSync(\'robocopy "\' + staging + \'" "\' + PLUGIN + \'" /E \' + xdArgs + \' /NFL /NDL /NJH /NJS\', { stdio: "ignore" }); } catch (e) { rc = e.status || 0; }',
     '    if (rc >= 8) throw new Error("robocopy rc=" + rc);',
     '    log("files replaced rc=" + rc);',
+'    try { const legacy = path.join(PLUGIN, "server"); if (fs.existsSync(path.join(PLUGIN, "server.js")) && fs.existsSync(path.join(legacy, "server.js"))) { fs.rmSync(legacy, { recursive: true, force: true }); log("removed legacy server/ dir"); } } catch (e) { log("legacy cleanup failed " + ((e && e.message) || String(e))); }',
     '    const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1", DSH_MCP_PORT: String(job.port), DSH_MCP_ROOT: job.root };',
     '    const child = spawn(job.exe, ["server.js"], { cwd: job.serverDir, env, detached: true, stdio: "ignore" });',
     '    child.unref();',
@@ -150,7 +155,7 @@ export async function applyUpdate() {
     size: info.assetSize || 0,
     assetName: info.assetName || "",
     port: settings.port || 8787,
-    serverDir: settings.dir || join(pluginRoot, "server"),
+    serverDir: settings.dir ? resolveGatewayDir(settings.dir) : pluginRoot,
     root,
     exe: process.execPath,
     pluginDir: pluginRoot,

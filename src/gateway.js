@@ -15,7 +15,20 @@ export const stateDir = () => process.env.DSH_MCP_STATE_DIR || join(homedir(), "
 export const tokenFile = () => join(stateDir(), "token.txt");
 export const pidFile = () => join(stateDir(), "gateway.pid");
 export const DEFAULT_PORT = Number(process.env.DSH_MCP_PORT || 8787);
-export const DEFAULT_DIR = process.env.DSH_MCP_DIR || fileURLToPath(new URL("../server/", import.meta.url));
+export const DEFAULT_DIR = process.env.DSH_MCP_DIR || fileURLToPath(new URL("../", import.meta.url));
+
+/** Pre-1.5.0 installs recorded the gateway dir as <plugin>/server; the gateway
+ *  now lives at the plugin root. Map a stale configured dir to the new layout
+ *  when the new entry file is actually there. */
+export function resolveGatewayDir(dir) {
+  try {
+    if (dir && !existsSync(join(dir, "server.js")) && /[\\/]server$/.test(String(dir))) {
+      const parent = join(String(dir), "..");
+      if (existsSync(join(parent, "server.js"))) return parent;
+    }
+  } catch {}
+  return dir;
+}
 
 function ensureDir() {
   const dir = stateDir();
@@ -188,6 +201,7 @@ export async function getStatus(port = DEFAULT_PORT) {
 
 /** Start detached so the gateway outlives this plugin's activation. */
 export function startGateway({ dir = DEFAULT_DIR, port = DEFAULT_PORT, host, timeoutMs, maxBytes, token, browserHeadless, dangerPolicy } = {}) {
+  dir = resolveGatewayDir(dir);
   ensureDir();
   if (token) writeToken(token);
   else if (!readToken()) writeToken(null);
