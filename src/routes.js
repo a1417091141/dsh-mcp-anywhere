@@ -22,6 +22,23 @@ async function readJson(req) {
   return JSON.parse(raw);
 }
 
+/**
+ * The request as connection.admit reads it (DSH >= 0.2.3): headers, socket,
+ * and an absolute url. Older hosts expose requestRejection(req) instead,
+ * which takes the raw request. Either way the host's own fence decides:
+ * loopback/trusted authority plus the browser login, the same check DSH's
+ * /api runs. Without it any web page open in the user's browser could fetch
+ * /gateway-control/key and impersonate the panel.
+ */
+function admissionFacts(req) {
+  const host = req.headers.host ?? "localhost";
+  const scheme = req.socket?.encrypted === true ? "https" : "http";
+  let url;
+  try { url = new URL(req.url ?? "/", scheme + "://" + host).href; }
+  catch { url = scheme + "://localhost/"; }
+  return { method: req.method ?? "GET", headers: req.headers, socket: req.socket, url };
+}
+
 function reply(res, status, payload) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
@@ -47,12 +64,56 @@ export function registerRoutes(ctx, service) {
   let boundPort = null;
   try { boundPort = webServer.port ?? null; } catch {}
 
+  // connection.admit verifies the browser login through
+  // connection.authentication, and Cordis only allows that read from a
+  // context that declared it. Declaring both here makes the gate readable
+  // on new hosts; on hosts without the registry the scope stays cold and
+  // requestRejection (which needs no declaration) is read from ctx instead.
+  let gateCtx;
+  let gateScope;
+  try {
+    gateScope = ctx.inject?.(["connection", "connection.authentication"], (loginCtx) => {
+      gateCtx = loginCtx;
+      return () => { if (gateCtx === loginCtx) gateCtx = undefined; };
+    });
+  } catch {}
+
+  // Returns an HTTP status when the host refuses this request, else
+  // undefined. Fails closed while the connection service is still
+  // initializing; a mounted connection with neither gate method is a
+  // legacy host with no browser login, where the per-process key remains
+  // the only guard, as before.
+  function admissionRejection(req) {
+    let connection;
+    try { connection = (gateCtx ?? ctx).get?.("connection"); }
+    catch { return 403; }
+    if (connection === undefined) return 503;
+    try {
+      if (typeof connection.requestRejection === "function") {
+        const status = connection.requestRejection(req);
+        return typeof status === "number" ? status : undefined;
+      }
+      if (typeof connection.admit === "function") {
+        const answer = connection.admit(admissionFacts(req));
+        return typeof answer?.rejection === "number" ? answer.rejection
+          : answer === undefined ? 403 : undefined;
+      }
+    } catch { return 403; }
+    return undefined;
+  }
+
   const route = {
     kind: "prefix",
     path: "/gateway-control",
     handler: async (req, res) => {
       const url = new URL(req.url ?? "/", "http://x");
       const action = url.pathname.slice("/gateway-control/".length);
+
+      const rejection = admissionRejection(req);
+      if (rejection !== undefined) {
+        reply(res, rejection, { error: rejection === 401 ? "DSH login required" : "forbidden" });
+        return;
+      }
 
       if (req.method === "GET" && action === "key") {
         reply(res, 200, { key: controlKey, port: boundPort });
@@ -101,5 +162,7 @@ export function registerRoutes(ctx, service) {
   return () => {
     service.controlKey = undefined;
     dispose();
+    try { gateScope?.dispose?.(); } catch {}
+    gateCtx = undefined;
   };
 }
