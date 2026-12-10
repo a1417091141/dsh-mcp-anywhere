@@ -196,6 +196,7 @@ window.__ModuleLoader__.load({
         autostart: Boolean(status.settings.autostart),
         followDshStop: Boolean(status.settings.followDshStop),
         browserHeadless: Boolean(status.settings.browserHeadless),
+        cursorIndicator: status.settings.cursorIndicator !== false,
         dangerPolicy: status.settings.dangerPolicy || 'allow',
       };
       const setDraft = setEdited;
@@ -339,10 +340,16 @@ window.__ModuleLoader__.load({
             h('input', { type: 'checkbox', checked: draft.browserHeadless, onChange: (e) => setDraft({ ...draft, browserHeadless: e.target.checked }) }),
           ),
           h('div', { style: css.hint }, '勾选后浏览器不显示窗口'),
+          h('div', { style: css.label }, '控制指示'),
+          h('div', { style: css.field },
+            h('span', { style: { ...css.label, minWidth: 96 } }, '光标标记'),
+            h('input', { type: 'checkbox', checked: draft.cursorIndicator, onChange: (e) => setDraft({ ...draft, cursorIndicator: e.target.checked }) }),
+          ),
+          h('div', { style: css.hint }, '智能体操作鼠标键盘时，光标旁显示圆环和它的名字，一眼看出谁在控制（重启网关后生效）'),
           h('div', { style: css.row },
             h('button', { style: css.button(true, false), disabled: busy, onClick: () => run('保存设置', () => post('/settings', {
               port: Number(draft.port), host: draft.host, timeoutMs: Number(draft.timeoutMs),
-              maxBytes: Number(draft.maxBytes), publicHost: draft.publicHost, dir: draft.dir, autostart: draft.autostart, browserHeadless: draft.browserHeadless, dangerPolicy: draft.dangerPolicy, followDshStop: draft.followDshStop,
+              maxBytes: Number(draft.maxBytes), publicHost: draft.publicHost, dir: draft.dir, autostart: draft.autostart, browserHeadless: draft.browserHeadless, dangerPolicy: draft.dangerPolicy, followDshStop: draft.followDshStop, cursorIndicator: draft.cursorIndicator,
             })).then(() => setEdited(null)) }, '保存设置'),
           ),
           h('div', { style: css.hint }, '修改端口、监听地址或浏览器设置后需重启网关才会生效；浏览器设置在下一次启动受控浏览器时应用。'),

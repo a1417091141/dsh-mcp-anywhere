@@ -15,6 +15,7 @@ import { copyPath, deletePath, findFiles, listDir, movePath, readText, searchTre
 import { displayPath, toNativePath } from "./paths.js";
 import { registerDesktopTools } from "./desktop.js";
 import { registerBrowserTools } from "./browser.js";
+import { showCursorIndicator } from "./cursor-indicator.js";
 
 const TOOL_LOG_LIMIT = 200;
 
@@ -701,6 +702,13 @@ export function createApp(config) {
         capture(chunk);
         return originalEnd.call(this, chunk, encoding, callback);
       };
+      // Cursor control indicator: input tools ping the overlay with the
+      // calling session's identity so the owner sees who is driving.
+      const inputAction = { mouse_move: "move", mouse_click: "click", mouse_drag: "drag", mouse_scroll: "scroll", type_text: "type", key_press: "key" }[req.body?.params?.name];
+      if (inputAction) {
+        const sessClient = sidHeader ? (sessions.get(sidHeader) || {}).client : null;
+        showCursorIndicator(config, { label: sessClient?.name || clientInfo?.name || caller || "智能体", action: inputAction });
+      }
       await transport.handleRequest(req, res, req.body);
       if (transport.sessionId) sessionId = transport.sessionId;
     } catch (err) {

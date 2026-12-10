@@ -55,5 +55,7 @@ export function loadConfig() {
     browser: {
       headless: process.env.DSH_MCP_BROWSER_HEADLESS === "1",
     },
+    /** Overlay ring + name tag on the cursor while an agent drives input. */
+    cursorIndicator: process.env.DSH_MCP_CURSOR_INDICATOR !== "0",
   };
 }

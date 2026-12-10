@@ -80,7 +80,7 @@ export class GatewayControl {
   applyUpdate() { return applyUpdateNow(); }
   start() {
     const settings = this.settings();
-    return startGateway({ dir: settings.dir, port: settings.port, host: settings.host, timeoutMs: settings.timeoutMs, maxBytes: settings.maxBytes, browserHeadless: settings.browserHeadless, dangerPolicy: settings.dangerPolicy });
+    return startGateway({ dir: settings.dir, port: settings.port, host: settings.host, timeoutMs: settings.timeoutMs, maxBytes: settings.maxBytes, browserHeadless: settings.browserHeadless, dangerPolicy: settings.dangerPolicy, cursorIndicator: settings.cursorIndicator });
   }
 
   stop() {

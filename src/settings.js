@@ -20,6 +20,8 @@ export const DEFAULTS = {
   browserHeadless: false,
   /** How high-risk tools are gated: allow | prompt (panel approval) | deny. */
   dangerPolicy: "allow",
+  /** Show a ring + name tag on the cursor while an agent drives mouse/keyboard. */
+  cursorIndicator: true,
 };
 
 const LIMITS = {
@@ -59,6 +61,7 @@ export function normalize(patch = {}) {
     next.dir = dir;
   }
   if (patch.browserHeadless !== undefined) next.browserHeadless = Boolean(patch.browserHeadless);
+  if (patch.cursorIndicator !== undefined) next.cursorIndicator = Boolean(patch.cursorIndicator);
   if (patch.dangerPolicy !== undefined) {
     const p = String(patch.dangerPolicy).trim().toLowerCase();
     if (!["allow", "prompt", "deny"].includes(p)) throw new Error("未知高危策略: " + p);
