@@ -707,7 +707,8 @@ export function createApp(config) {
       const inputAction = { mouse_move: "move", mouse_click: "click", mouse_drag: "drag", mouse_scroll: "scroll", type_text: "type", key_press: "key" }[req.body?.params?.name];
       if (inputAction) {
         const sessClient = sidHeader ? (sessions.get(sidHeader) || {}).client : null;
-        showCursorIndicator(config, { label: sessClient?.name || clientInfo?.name || caller || "智能体", action: inputAction });
+        const rawLabel = sessClient?.name || clientInfo?.name || caller || "智能体";
+        showCursorIndicator(config, { label: rawLabel === "gateway-resurrected-session" ? (caller || "智能体") : rawLabel, action: inputAction });
       }
       await transport.handleRequest(req, res, req.body);
       if (transport.sessionId) sessionId = transport.sessionId;
