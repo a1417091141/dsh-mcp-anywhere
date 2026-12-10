@@ -64,8 +64,9 @@
 任选一种安装方式：
 
 1. **插件市场**：在 DSH 插件市场里找到 dsh-mcp-anywhere 直接安装。
-2. **手动安装**：到 [Releases](https://github.com/a1417091141/dsh-mcp-anywhere/releases) 下载最新版 `dsh-mcp-anywhere-X.Y.Z.tgz`，解压到任意位置；在 DSH 里「插件 → 添加插件」选择这个文件夹。
-3. **Git 克隆**：`git clone https://github.com/a1417091141/dsh-mcp-anywhere.git`，然后在根目录执行一次 `npm install`（只有这种方式需要；前两种的依赖已打包好）。
+2. **npm 包名**：在 DSH「插件 → 添加插件」里填入包名 `dsh-mcp-anywhere` 安装；或命令行执行 `dsh plugin add dsh-mcp-anywhere`。
+3. **手动安装**：到 [Releases](https://github.com/a1417091141/dsh-mcp-anywhere/releases) 下载最新版 `dsh-mcp-anywhere-X.Y.Z.tgz`，解压到任意位置；在 DSH 里「插件 → 添加插件」选择这个文件夹。
+4. **Git 克隆**：`git clone https://github.com/a1417091141/dsh-mcp-anywhere.git`，然后在根目录执行一次 `npm install`（只有这种方式需要；市场与 npm 包名安装会自动装好依赖，手动包的依赖已打包好）。
 
 然后：
 
@@ -90,6 +91,7 @@
 
 1. 取得代码，任选一种：
    - 插件市场：在 DSH 插件市场搜索 `dsh-mcp-anywhere` 安装（依赖已打包，无需其他操作）。
+   - npm 包名：在 DSH「插件 → 添加插件」填入包名 `dsh-mcp-anywhere`，或命令行执行 `dsh plugin add dsh-mcp-anywhere`（依赖自动安装，无需其他操作）。
    - Release 包：从 [Releases](https://github.com/a1417091141/dsh-mcp-anywhere/releases) 下载最新版 `dsh-mcp-anywhere-X.Y.Z.tgz`，解压到任意目录，再到 DSH「插件 → 添加插件」选择该目录（依赖已打包）。
    - Git 克隆：`git clone https://github.com/a1417091141/dsh-mcp-anywhere.git`，然后在仓库根目录执行 `npm install`（只有这种方式需要装依赖）。
 2. 重启 DSH。
