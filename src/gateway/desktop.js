@@ -354,7 +354,7 @@ $screens = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { @{ dev
     {
       title: "Take a screenshot",
       description:
-        "Capture the screen (or one region) and return it as an image. Token-lean by default (maxWidth 1280, jpeg): prefer a region (x/y/width/height) or screenshot_window when you know the target area, and scale=0.5 for layout-only checks; raise maxWidth or use format png only when you must read tiny text. Coordinates are virtual-screen pixels; omit them for the full screen. The result reports virtualWidth/virtualHeight and the image width/height — map image points to click coordinates by multiplying by virtualWidth/width.",
+        "Capture the screen (or one region) and return it as an image. Token-lean by default (maxWidth 1280, jpeg): prefer a region (x/y/width/height) or screenshot_window when you know the target area, and scale=0.5 for layout-only checks; raise maxWidth or use format png only when you must read tiny text. Coordinates are virtual-screen pixels; omit them for the full screen. Full-screen results report virtualWidth/virtualHeight and the image width/height — map image points to click coordinates by multiplying by virtualWidth/width. Region results also report regionX/regionY/regionWidth/regionHeight (the requested rectangle) alongside the image width/height — map with regionX + imageX * (regionWidth/width), regionY + imageY * (regionHeight/height).",
       inputSchema: {
         x: z.number().int().optional(),
         y: z.number().int().optional(),
@@ -381,7 +381,10 @@ Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
 $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
 $x = $vs.X; $y = $vs.Y; $w = $vs.Width; $h = $vs.Height
-if ($env:DSK_W) { $x = [int]$env:DSK_X; $y = [int]$env:DSK_Y; $w = [int]$env:DSK_W; $h = [int]$env:DSK_H }
+if ($env:DSK_W) {
+  $x = [int]$env:DSK_X; $y = [int]$env:DSK_Y; $w = [int]$env:DSK_W; $h = [int]$env:DSK_H
+  $isRegion = $true; $rx = $x; $ry = $y; $rw = $w; $rh = $h
+}
 $bmp = New-Object System.Drawing.Bitmap($w, $h)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen($x, $y, 0, 0, $bmp.Size)
@@ -415,6 +418,7 @@ if ($env:DSK_FMT -eq 'jpeg') {
   $bmp.Save($env:DSK_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
 }
 $info = @{ width = $bmp.Width; height = $bmp.Height; virtualWidth = $vs.Width; virtualHeight = $vs.Height }
+if ($isRegion) { $info['regionX'] = $rx; $info['regionY'] = $ry; $info['regionWidth'] = $rw; $info['regionHeight'] = $rh }
 $bmp.Dispose()
 Write-Output ($info | ConvertTo-Json -Compress)
 `, env);
