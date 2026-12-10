@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const { useEffect, useState, useCallback } = React;
+    const { useEffect, useState, useCallback, useRef } = React;
 
     const BASE = '/gateway-control';
     const KEY_HEADER = 'x-gateway-control';
@@ -194,6 +194,7 @@ window.__ModuleLoader__.load({
         publicHost: status.settings.publicHost || '',
         dir: status.settings.dir,
         autostart: Boolean(status.settings.autostart),
+        followDshStop: Boolean(status.settings.followDshStop),
         browserHeadless: Boolean(status.settings.browserHeadless),
         dangerPolicy: status.settings.dangerPolicy || 'allow',
       };
@@ -316,9 +317,14 @@ window.__ModuleLoader__.load({
           field('公网地址', 'publicHost', '留空则自动探测'),
           field('网关目录', 'dir', ''),
           h('div', { style: css.field },
-            h('span', { style: { ...css.label, minWidth: 96 } }, '开机自启'),
-            h('input', { type: 'checkbox', checked: draft.autostart, onChange: (e) => setDraft({ ...draft, autostart: e.target.checked }) }),
+            h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' } },
+              h('input', { type: 'checkbox', checked: draft.autostart, onChange: (e) => setDraft({ ...draft, autostart: e.target.checked }) }),
+              '跟随DSH启动'),
+            h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', marginLeft: 18 } },
+              h('input', { type: 'checkbox', checked: draft.followDshStop, onChange: (e) => setDraft({ ...draft, followDshStop: e.target.checked }) }),
+              '跟随DSH关闭'),
           ),
+          h('div', { style: css.hint }, '跟随DSH启动：打开 DSH 时自动启动网关；跟随DSH关闭：关闭 DSH 时自动停止网关。两个开关互相独立。'),
           h('div', { style: css.field },
             h('span', { style: { ...css.label, minWidth: 96 } }, '高危操作'),
             [['allow', '全部允许'], ['prompt', '弹窗确认'], ['deny', '全部禁止']].map(([v, label]) => h('label', { key: v, style: { display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' } },
@@ -336,7 +342,7 @@ window.__ModuleLoader__.load({
           h('div', { style: css.row },
             h('button', { style: css.button(true, false), disabled: busy, onClick: () => run('保存设置', () => post('/settings', {
               port: Number(draft.port), host: draft.host, timeoutMs: Number(draft.timeoutMs),
-              maxBytes: Number(draft.maxBytes), publicHost: draft.publicHost, dir: draft.dir, autostart: draft.autostart, browserHeadless: draft.browserHeadless, dangerPolicy: draft.dangerPolicy,
+              maxBytes: Number(draft.maxBytes), publicHost: draft.publicHost, dir: draft.dir, autostart: draft.autostart, browserHeadless: draft.browserHeadless, dangerPolicy: draft.dangerPolicy, followDshStop: draft.followDshStop,
             })).then(() => setEdited(null)) }, '保存设置'),
           ),
           h('div', { style: css.hint }, '修改端口、监听地址或浏览器设置后需重启网关才会生效；浏览器设置在下一次启动受控浏览器时应用。'),
@@ -508,7 +514,18 @@ window.__ModuleLoader__.load({
         return () => window.removeEventListener('keydown', onKey);
       }, [open]);
 
-      return h('span', { style: { position: 'relative', display: 'inline-flex' } },
+      // Click-away: pressing anywhere outside the chip + popover closes the panel.
+      const wrapRef = useRef(null);
+      useEffect(() => {
+        if (!open) return undefined;
+        const onDown = (event) => {
+          if (wrapRef.current && !wrapRef.current.contains(event.target)) setOpen(false);
+        };
+        document.addEventListener('pointerdown', onDown, true);
+        return () => document.removeEventListener('pointerdown', onDown, true);
+      }, [open]);
+
+      return h('span', { style: { position: 'relative', display: 'inline-flex' }, ref: wrapRef },
         h('button', {
           type: 'button',
           'aria-expanded': open,

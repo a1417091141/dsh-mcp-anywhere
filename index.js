@@ -45,6 +45,12 @@ export function apply(ctx, config = {}) {
   });
 
   return () => {
+    // Follow-DSH mode: the gateway stops with the host. stopGateway delivers
+    // its kill synchronously, before its first await, so this takes effect
+    // even though dispose itself cannot await anything.
+    try {
+      if (service.settings()?.followDshStop) Promise.resolve(service.stop()).catch(() => {});
+    } catch {}
     for (const dispose of disposers.reverse()) {
       try { dispose?.(); } catch (error) { ctx.logger?.warn?.(error instanceof Error ? error : new Error(String(error))); }
     }

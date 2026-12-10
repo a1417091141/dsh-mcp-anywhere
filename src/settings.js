@@ -10,6 +10,8 @@ export const DEFAULTS = {
   timeoutMs: 120000,
   maxBytes: 1048576,
   autostart: false,
+  /** Stop the gateway when the host closes (the start side is the autostart flag). */
+  followDshStop: false,
   /** Optional literal public address; empty means detect it. */
   publicHost: "",
   /** Directory holding the gateway program. */
@@ -49,6 +51,7 @@ export function normalize(patch = {}) {
     next.host = host;
   }
   if (patch.autostart !== undefined) next.autostart = Boolean(patch.autostart);
+  if (patch.followDshStop !== undefined) next.followDshStop = Boolean(patch.followDshStop);
   if (patch.publicHost !== undefined) next.publicHost = String(patch.publicHost).trim();
   if (patch.dir !== undefined) {
     const dir = String(patch.dir).trim();
@@ -74,7 +77,7 @@ export function loadSettings() {
     const merged = { ...DEFAULTS, ...raw, ...normalize(raw) };
     // Legacy browser-choice keys are gone: the gateway always uses the
     // system default browser and only the headless toggle remains.
-    delete merged.browserExe; delete merged.browserFresh; delete merged.browserDailyProfile;
+    delete merged.browserExe; delete merged.browserFresh; delete merged.browserDailyProfile; delete merged.followDsh;
     return merged;
   } catch {
     return { ...DEFAULTS };
