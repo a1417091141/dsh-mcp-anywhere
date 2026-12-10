@@ -1,6 +1,6 @@
 # dsh-mcp-anywhere：DSH 远程控制网关插件
 
-[![version](https://img.shields.io/badge/version-v1.4.0-blue)](https://github.com/a1417091141/dsh-mcp-anywhere/releases) ![license](https://img.shields.io/badge/license-MIT-green) ![tools](https://img.shields.io/badge/tools-57-orange) ![platform](https://img.shields.io/badge/platform-Windows-lightblue) ![IPv6](https://img.shields.io/badge/IPv6-dual--stack-purple)
+[![version](https://img.shields.io/badge/version-v1.5.2-blue)](https://github.com/a1417091141/dsh-mcp-anywhere/releases) ![license](https://img.shields.io/badge/license-MIT-green) ![tools](https://img.shields.io/badge/tools-57-orange) ![platform](https://img.shields.io/badge/platform-Windows-lightblue) ![IPv6](https://img.shields.io/badge/IPv6-dual--stack-purple)
 
 给 DeepSeek Harness（DSH）用的插件 + MCP 网关服务。装好后，外部 MCP 客户端可以通过网络连接这台 Windows 电脑：读写文件、执行命令、派活给 DSH，另外还有完整的桌面控制和真实浏览器自动化（读页面、点元素、填表单、执行脚本），共 **57 个工具**，支持 IPv4 / IPv6 双栈接入，全部由一块内置面板统一管理。
 
@@ -43,6 +43,7 @@
 - **DSH 联动**：把任务派给本机 DSH 并拿回结果；DSH 桌面会话也会自动接入同一套工具
 - **安全管控**：Bearer 令牌鉴权；高危操作三档策略（全部允许 / 弹窗确认 / 全部禁止）；连接与安全日志可审计
 - **管理面板**：运行状态、连接者、工具开关、浏览器设置、版本更新，都在 DSH 里点开即用
+- **光标控制指示**：智能体操作鼠标键盘时，光标旁显示圆环和它的名字，一眼看出谁在控制（面板可关）
 - **IPv6 双栈**：网关同时监听 IPv4 与 IPv6；电脑有公网 IPv6 时可直连、无需端口转发，面板「对外地址」会直接列出公网 IPv6 地址并可一键复制
 - **零运行时依赖**：网关依赖已打包在 `node_modules`，借 DSH 内嵌的 Node 运行，不需要另装 Node.js、Python
 

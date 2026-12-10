@@ -1,6 +1,6 @@
 {
   "name": "dsh-mcp-anywhere",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -37,5 +37,24 @@
     "express": "^4.22.3",
     "zod": "^3.25.76"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "description": "DSH plugin + MCP gateway: let any MCP client remotely control this Windows PC — files, shell, desktop, browser (57 tools)",
+  "keywords": [
+    "mcp",
+    "dsh",
+    "deepseek-harness",
+    "remote-control",
+    "desktop-automation",
+    "browser-automation",
+    "windows"
+  ],
+  "homepage": "https://github.com/a1417091141/dsh-mcp-anywhere#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/a1417091141/dsh-mcp-anywhere.git"
+  },
+  "bugs": {
+    "url": "https://github.com/a1417091141/dsh-mcp-anywhere/issues"
+  },
+  "author": "a1417091141"
 }
