@@ -114,7 +114,7 @@ $timer.Add_Tick({
     $item = Get-Item $pingFile -ErrorAction Stop
     if ($item.LastWriteTime -gt $script:lastSeenWrite) {
       $script:lastSeenWrite = $item.LastWriteTime
-      $ping = [IO.File]::ReadAllText($pingFile) | ConvertFrom-Json
+      $ping = [IO.File]::ReadAllText($pingFile, [Text.Encoding]::UTF8) | ConvertFrom-Json
       $script:lastPingAt = $now
       Apply-Ping $ping
     }
@@ -159,7 +159,9 @@ function ensureHelper(config) {
   try {
     const scriptPath = join(config.stateDir, "cursor-indicator.ps1");
     const pingPath = join(config.stateDir, "cursor-indicator.json");
-    writeFileSync(scriptPath, HELPER_PS, "utf8");
+    // BOM matters: Windows PowerShell 5.1 reads BOM-less scripts as ANSI,
+    // which would garble the Chinese verbs in the helper.
+    writeFileSync(scriptPath, "\uFEFF" + HELPER_PS, "utf8");
     helper = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", scriptPath], {
       detached: false,
       stdio: "ignore",
