@@ -354,15 +354,15 @@ $screens = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { @{ dev
     {
       title: "Take a screenshot",
       description:
-        "Capture the screen (or one region) and return it as an image. Coordinates are virtual-screen pixels; omit them for the full screen. maxWidth downscales wide captures; scale shrinks by a factor; format jpeg (with quality) is far smaller than png for full-screen captures.",
+        "Capture the screen (or one region) and return it as an image. Token-lean by default (maxWidth 1280, jpeg): prefer a region (x/y/width/height) or screenshot_window when you know the target area, and scale=0.5 for layout-only checks; raise maxWidth or use format png only when you must read tiny text. Coordinates are virtual-screen pixels; omit them for the full screen. The result reports virtualWidth/virtualHeight and the image width/height — map image points to click coordinates by multiplying by virtualWidth/width.",
       inputSchema: {
         x: z.number().int().optional(),
         y: z.number().int().optional(),
         width: z.number().int().min(1).max(16384).optional(),
         height: z.number().int().min(1).max(16384).optional(),
-        maxWidth: z.number().int().min(16).max(7680).optional().describe("Downscale if wider than this (default 1600)"),
+        maxWidth: z.number().int().min(16).max(7680).optional().describe("Downscale if wider than this (default 1280)"),
         scale: z.number().min(0.05).max(1).optional().describe("Shrink by this factor after capture, e.g. 0.5 halves both dimensions"),
-        format: z.enum(["png", "jpeg"]).optional().describe("Image format (default png)"),
+        format: z.enum(["png", "jpeg"]).optional().describe("Image format (default jpeg; png only when pixel-exact)"),
         quality: z.number().int().min(1).max(100).optional().describe("JPEG quality (default 80)"),
       },
     },
@@ -370,9 +370,9 @@ $screens = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { @{ dev
       try {
         const region = [x, y, width, height].filter((v) => v !== undefined).length;
         if (region !== 0 && region !== 4) throw new Error("region needs all of x, y, width and height");
-        const fmt = format === "jpeg" ? "jpeg" : "png";
+        const fmt = format === "png" ? "png" : "jpeg";
         const outPath = join(tmpdir(), "dsk-shot-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + "." + fmt);
-        const env = { DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1600), DSK_FMT: fmt, DSK_QUALITY: String(quality ?? 80) };
+        const env = { DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1280), DSK_FMT: fmt, DSK_QUALITY: String(quality ?? 80) };
         if (scale) env.DSK_SCALE = String(scale);
         if (region === 4) { env.DSK_X = String(x); env.DSK_Y = String(y); env.DSK_W = String(width); env.DSK_H = String(height); }
         const out = await runPs(config, `
@@ -746,18 +746,18 @@ Write-Output 'ok'
     "screenshot_window",
     {
       title: "Screenshot one window",
-      description: "Bring a window to the front and capture its rectangle as an image. Find the window by title substring (see list_windows). scale shrinks by a factor; format jpeg (with quality) is far smaller than png.",
+      description: "Bring a window to the front and capture its rectangle as an image — cheaper than a full-screen screenshot when you only need one window. Find the window by title substring (see list_windows). Defaults are token-lean (maxWidth 1280, jpeg); scale=0.75 shrinks further and usually stays legible.",
       inputSchema: {
         title: z.string(),
-        maxWidth: z.number().int().min(16).max(7680).optional().describe("Downscale if wider than this (default 1600)"),
+        maxWidth: z.number().int().min(16).max(7680).optional().describe("Downscale if wider than this (default 1280)"),
         scale: z.number().min(0.05).max(1).optional().describe("Shrink by this factor after capture, e.g. 0.5 halves both dimensions"),
-        format: z.enum(["png", "jpeg"]).optional().describe("Image format (default png)"),
+        format: z.enum(["png", "jpeg"]).optional().describe("Image format (default jpeg; png only when pixel-exact)"),
         quality: z.number().int().min(1).max(100).optional().describe("JPEG quality (default 80)"),
       },
     },
     async ({ title, maxWidth, scale, format, quality }) => {
       try {
-        const fmt = format === "jpeg" ? "jpeg" : "png";
+        const fmt = format === "png" ? "png" : "jpeg";
         const outPath = join(tmpdir(), "dsk-win-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + "." + fmt);
         const out = await runPs(config, CS_PRELUDE + `
 $p = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like ("*" + $env:DSK_TITLE + "*") } | Select-Object -First 1
@@ -805,7 +805,7 @@ if ($env:DSK_FMT -eq 'jpeg') {
 $info = @{ title = $p.MainWindowTitle; handle = $h; x = $x; y = $y; width = $w; height = $hh; imageWidth = $bmp.Width; imageHeight = $bmp.Height }
 $bmp.Dispose()
 Write-Output ($info | ConvertTo-Json -Compress)
-`, { ...csEnv(), DSK_TITLE: title, DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1600), DSK_FMT: fmt, DSK_QUALITY: String(quality ?? 80), ...(scale ? { DSK_SCALE: String(scale) } : {}) });
+`, { ...csEnv(), DSK_TITLE: title, DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1280), DSK_FMT: fmt, DSK_QUALITY: String(quality ?? 80), ...(scale ? { DSK_SCALE: String(scale) } : {}) });
         const info = parseJson(out, {});
         const buf = await readFile(outPath);
         await unlink(outPath).catch(() => {});

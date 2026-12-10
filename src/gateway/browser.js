@@ -1328,19 +1328,25 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_screenshot",
     {
       title: "Screenshot the current page",
-      description: "Capture the controlled browser's current page as an image (the page itself, not the desktop). fullPage=true captures the whole scrollable page.",
-      inputSchema: { fullPage: z.boolean().optional() },
+      description: "Capture the controlled browser's current page as an image (the page itself, not the desktop). Prefer browser_read when you only need text; screenshot when visual layout matters. fullPage=true captures the whole scrollable page and can be very large — use it sparingly. Defaults to jpeg to save tokens.",
+      inputSchema: {
+        fullPage: z.boolean().optional(),
+        format: z.enum(["png", "jpeg"]).optional().describe("Image format (default jpeg; png only when pixel-exact)"),
+        quality: z.number().int().min(1).max(100).optional().describe("JPEG quality (default 80)"),
+      },
     },
-    wrap(async ({ fullPage }) => {
+    wrap(async ({ fullPage, format, quality }) => {
       await ensureBrowser(config);
       const page = currentPage();
-      const params = { format: "png" };
+      const fmt = format === "png" ? "png" : "jpeg";
+      const params = { format: fmt };
+      if (fmt === "jpeg") params.quality = quality ?? 80;
       if (fullPage) params.captureBeyondViewport = true;
       const res = await pageSend(page, "Page.captureScreenshot", params, 60000);
       return {
         content: [
           { type: "text", text: "Browser page: " + (page.title || page.url) },
-          { type: "image", data: res.data, mimeType: "image/png" },
+          { type: "image", data: res.data, mimeType: "image/" + fmt },
         ],
       };
     }),
