@@ -4,9 +4,10 @@
 // gateway process lives in the user's interactive session (see
 // start-gateway.ps1); a Windows service could not capture the screen or
 // inject input this way.
-import { readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { displayPath, toNativePath } from "./paths.js";
 import { z } from "zod";
 import { runProcess } from "./exec.js";
 import { spawn } from "node:child_process";
@@ -63,6 +64,8 @@ public static class Desk {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
   public static string Rect(long handle) { IntPtr h = new IntPtr(handle); RECT r; if (!GetWindowRect(h, out r)) return ""; return r.Left + "," + r.Top + "," + (r.Right - r.Left) + "," + (r.Bottom - r.Top); }
 
@@ -364,9 +367,11 @@ $screens = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { @{ dev
         scale: z.number().min(0.05).max(1).optional().describe("Shrink by this factor after capture, e.g. 0.5 halves both dimensions"),
         format: z.enum(["png", "jpeg"]).optional().describe("Image format (default jpeg; png only when pixel-exact)"),
         quality: z.number().int().min(1).max(100).optional().describe("JPEG quality (default 80)"),
+        savePath: z.string().optional().describe("Also save the image to this file on the PC (for clients that cannot display images; read it back with read_file_base64)"),
+        returnImage: z.boolean().optional().describe("Set false with savePath to skip the inline image and return only the metadata (default true)"),
       },
     },
-    async ({ x, y, width, height, maxWidth, scale, format, quality }) => {
+    async ({ x, y, width, height, maxWidth, scale, format, quality, savePath, returnImage }) => {
       try {
         const region = [x, y, width, height].filter((v) => v !== undefined).length;
         if (region !== 0 && region !== 4) throw new Error("region needs all of x, y, width and height");
@@ -425,10 +430,18 @@ Write-Output ($info | ConvertTo-Json -Compress)
         const info = parseJson(out, {});
         const buf = await readFile(outPath);
         await unlink(outPath).catch(() => {});
+        let saved;
+        if (savePath) {
+          saved = toNativePath(savePath, config.root);
+          await mkdir(dirname(saved), { recursive: true });
+          await writeFile(saved, buf);
+        }
+        const meta = { type: "text", text: JSON.stringify({ ...info, bytes: buf.length, format: fmt, ...(saved ? { savedTo: displayPath(saved, config.root) } : {}) }) };
+        if (saved && returnImage === false) return { content: [meta] };
         return {
           content: [
             { type: "image", data: buf.toString("base64"), mimeType: fmt === "jpeg" ? "image/jpeg" : "image/png" },
-            { type: "text", text: JSON.stringify({ ...info, bytes: buf.length, format: fmt }) },
+            meta,
           ],
         };
       } catch (e) { return failure(e); }
@@ -525,13 +538,18 @@ Write-Output 'ok'
       title: "Scroll the mouse wheel",
       description: "Scroll at the given coordinates (or current position). delta is in wheel units: 120 = one notch up, -120 = one notch down.",
       inputSchema: {
-        delta: z.number().int(),
+        delta: z.number().int().optional().describe("Wheel units: 120 = one notch up, -120 = one notch down"),
+        notches: z.number().int().min(-100).max(100).optional().describe("Alternative to delta: whole notches, positive = up, negative = down (3 = three notches up)"),
         x: z.number().int().optional(),
         y: z.number().int().optional(),
       },
     },
-    async ({ delta, x, y }) => {
+    async ({ delta, notches, x, y }) => {
       try {
+        if (delta === undefined && notches === undefined) throw new Error("give delta (wheel units, 120 per notch) or notches");
+        if (notches !== undefined) delta = notches * 120;
+        let note;
+        if (delta !== 0 && Math.abs(delta) < 120) note = "delta " + delta + " is less than one notch (120) and most apps ignore it; did you mean notches: " + delta + " (delta " + delta * 120 + ")?";
         const env = { ...csEnv(), DSK_DELTA: String(delta) };
         if (x !== undefined && y !== undefined) { env.DSK_X = String(x); env.DSK_Y = String(y); }
         await runPs(config, CS_PRELUDE + `
@@ -539,7 +557,7 @@ if ($env:DSK_X) { [Desk]::Move([int]$env:DSK_X, [int]$env:DSK_Y); Start-Sleep -M
 [Desk]::MouseFlags(0x0800, [int]$env:DSK_DELTA)
 Write-Output 'ok'
 `, env);
-        return text({ scrolled: true, delta });
+        return text(note ? { scrolled: true, delta, warning: note } : { scrolled: true, delta });
       } catch (e) { return failure(e); }
     },
   );
@@ -1013,8 +1031,18 @@ if (-not $h) { throw "window not found" }
 $hp = [IntPtr]$h
 switch ($env:DSK_ACTION) {
   "minimize" { $null = [Desk]::ShowWindow($hp, 6) }
-  "maximize" { $null = [Desk]::ShowWindow($hp, 3) }
-  "restore" { $null = [Desk]::ShowWindow($hp, 9) }
+  "maximize" {
+    if ([Desk]::IsIconic($hp)) { $null = [Desk]::ShowWindow($hp, 9); Start-Sleep -Milliseconds 120 }
+    $null = [Desk]::ShowWindow($hp, 3)
+    $null = [Desk]::SetForegroundWindow($hp)
+    Start-Sleep -Milliseconds 200
+    if (-not [Desk]::IsZoomed($hp)) {
+      # Some apps (Chromium shells, snapped windows) ignore ShowWindow; ask via WM_SYSCOMMAND SC_MAXIMIZE.
+      $null = [Desk]::PostMessage($hp, 0x0112, [IntPtr]0xF030, [IntPtr]::Zero)
+      Start-Sleep -Milliseconds 250
+    }
+  }
+  "restore" { $null = [Desk]::ShowWindow($hp, 9); $null = [Desk]::SetForegroundWindow($hp) }
   "close" { $null = [Desk]::PostMessage($hp, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
   "move" {
     $r = [Desk]::Rect($h) -split ","
@@ -1029,7 +1057,10 @@ switch ($env:DSK_ACTION) {
   }
 }
 Start-Sleep -Milliseconds 150
-Write-Output (@{ action = $env:DSK_ACTION; handle = $h; rect = [Desk]::Rect($h) } | ConvertTo-Json -Compress)
+$res = @{ action = $env:DSK_ACTION; handle = $h; rect = [Desk]::Rect($h) }
+if ($env:DSK_ACTION -ne "close") { $res['maximized'] = [Desk]::IsZoomed($hp); $res['minimized'] = [Desk]::IsIconic($hp) }
+if ($env:DSK_ACTION -eq "maximize" -and -not $res['maximized']) { $res['warning'] = "window did not report maximized; try focus_window then key_press win+up" }
+Write-Output ($res | ConvertTo-Json -Compress)
 `, env);
         return text(parseJson(out, out));
       } catch (e) { return failure(e); }

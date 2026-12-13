@@ -3,15 +3,15 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod";
 import express from "express";
 import { appendFileSync, createReadStream, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { appendFile, rename } from "node:fs/promises";
+import { appendFile, rename, writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { APP } from "./config.js";
-import { bearerAuth } from "./auth.js";
-import { runShell } from "./exec.js";
+import { bearerAuth, clientAddress, createAuthLimiter } from "./auth.js";
+import { jobStatus, killJob, listJobs, runShell, startJob } from "./exec.js";
 import { listSessions, probeDsh, runTask } from "./dsh.js";
-import { copyPath, deletePath, findFiles, listDir, movePath, readText, searchTree, statPath, writeText } from "./fsops.js";
+import { copyPath, deletePath, downloadUrl, findFiles, listDir, movePath, readBase64, readText, searchTree, statPath, writeBase64, writeText } from "./fsops.js";
 import { displayPath, toNativePath } from "./paths.js";
 import { registerDesktopTools } from "./desktop.js";
 import { registerBrowserTools } from "./browser.js";
@@ -28,7 +28,7 @@ let lazyEnabled = true;
 /** High-risk tools and the owner's policy for them (panel setting, applied
  * live via POST /danger-policy and at launch via env). "prompt" parks the
  * call in pendingApprovals until the owner decides in the panel. */
-const DANGEROUS_TOOLS = new Set(["shell", "delete_path", "kill_process", "write_text", "move_path", "dsh_run", "browser_eval"]);
+const DANGEROUS_TOOLS = new Set(["shell", "delete_path", "kill_process", "write_text", "move_path", "dsh_run", "browser_eval", "write_file_base64", "download_url"]);
 let dangerPolicy = "allow"; // allow | prompt | deny
 const pendingApprovals = new Map(); // id -> { id, tool, detail, at, timer, decide }
 const APPROVAL_TIMEOUT_MS = 90000;
@@ -43,6 +43,8 @@ function summarizeArgs(name, args) {
     if (name === "kill_process") return cut("结束进程 " + (a.pid != null ? "pid " + a.pid : a.name || ""), 120);
     if (name === "move_path") return cut((a.from || "") + " -> " + (a.to || ""), 220);
     if (name === "write_text") { const body = String(a.content == null ? "" : a.content); return (a.path || "") + " | 写入 " + body.length + " 字符 | " + body.slice(0, 200).replace(/\r?\n/g, " "); }
+    if (name === "write_file_base64") return cut((a.path || "") + " | 写入二进制 约 " + Math.floor(String(a.data || "").length * 3 / 4) + " 字节" + (a.offset != null ? " @偏移 " + a.offset : a.mode === "append" ? "（追加）" : ""), 220);
+    if (name === "download_url") return cut((a.url ? String(a.url).split("?")[0] : "") + " -> " + (a.path || ""), 260);
     if (a.path) return cut(a.path, 220);
     return cut(JSON.stringify(a), 220);
   } catch { return ""; }
@@ -82,7 +84,7 @@ function failure(error) {
  * stays unannotated. Applied centrally in registerTool below, so tools from
  * desktop.js / browser.js are covered by name as well. */
 const READONLY_TOOLS = new Set([
-  "sys_info", "list_dir", "read_text", "stat_path", "search_text", "find_files", "file_hash", "dsh_sessions",
+  "sys_info", "list_dir", "read_text", "read_file_base64", "job_status", "stat_path", "search_text", "find_files", "file_hash", "dsh_sessions",
   "screen_info", "screenshot", "screenshot_window", "list_windows", "list_processes", "clipboard_get",
   "find_on_screen", "find_color", "find_image", "ui_tree",
   "browser_pages", "browser_read", "browser_screenshot", "browser_network", "browser_cookies", "browser_downloads",
@@ -249,16 +251,22 @@ export function buildServer(config) {
     "shell",
     {
       title: "Run shell command",
-      description: "Execute a command locally and return stdout, stderr and exit code. Full machine control.",
+      description: "Execute a command locally and return stdout, stderr and exit code. Full machine control. Commands with nested quotes are mangled by cmd: prefer shell \"powershell\" for those. For anything that may run longer than about a minute (installs, builds, downloads), pass background: true to get a jobId at once, then poll job_status.",
       inputSchema: {
         command: z.string(),
         shell: z.enum(["cmd", "bash", "powershell"]).optional().describe("Default cmd"),
         cwd: z.string().optional().describe("Working directory, defaults to the configured root"),
-        timeoutMs: z.number().int().min(1000).max(600000).optional(),
+        timeoutMs: z.number().int().min(1000).max(3600000).optional().describe("Wall clock limit (foreground max 600000; background default and max 3600000)"),
+        background: z.boolean().optional().describe("Start as a background job and return its jobId immediately; poll with job_status, stop with job_kill"),
       },
     },
-    async ({ command, shell, cwd, timeoutMs }) => {
+    async ({ command, shell, cwd, timeoutMs, background }) => {
       try {
+        if (background) {
+          const j = startJob(command, { cwd: cwd ? resolve(cwd) : config.root, shell, timeoutMs: timeoutMs ?? 3600000, maxBytes: config.maxBytes });
+          return text({ ...j, note: "poll job_status with this jobId for output and exit code" });
+        }
+        if (timeoutMs && timeoutMs > 600000) throw new Error("foreground timeoutMs is capped at 600000; use background: true for longer commands");
         const r = await runShell(command, {
           cwd: cwd ? resolve(cwd) : config.root,
           shell,
@@ -354,6 +362,97 @@ export function buildServer(config) {
   );
 
   registerTool(
+    "job_status",
+    {
+      title: "Background job status",
+      description: "Status of a background shell job started with shell background: true: running or finished, exit code, and the tail of stdout/stderr. Omit jobId to list all jobs (finished jobs are kept for 1 hour).",
+      inputSchema: {
+        jobId: z.string().optional(),
+        tailChars: z.number().int().min(100).max(200000).optional().describe("Characters of output tail to return per stream (default 8000)"),
+      },
+    },
+    async ({ jobId, tailChars }) => {
+      try { return text(jobId ? jobStatus(jobId, { tailChars }) : { jobs: listJobs() }); }
+      catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "job_kill",
+    {
+      title: "Stop a background job",
+      description: "Stop a running background shell job and its whole process tree.",
+      inputSchema: { jobId: z.string() },
+    },
+    async ({ jobId }) => {
+      try { return text(killJob(jobId)); }
+      catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "read_file_base64",
+    {
+      title: "Read binary file",
+      description: "Read any file (images, zips, installers, videos) as base64 by byte range. Large files come in chunks: call again with offset = nextOffset until eof is true; check the result with file_hash.",
+      inputSchema: {
+        path: z.string(),
+        offset: z.number().int().min(0).optional().describe("First byte (default 0)"),
+        length: z.number().int().min(1).optional().describe("Bytes to read (default and max: the gateway reply cap, 1 MB unless changed)"),
+      },
+    },
+    async ({ path, offset, length }) => {
+      try {
+        const cap = Math.floor((config.maxBytes || 1048576) * 0.74);
+        const r = await readBase64(resolve(path), { offset: offset ?? 0, length, maxBytes: cap });
+        return text({ ...r, path: show(r.path) });
+      } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "write_file_base64",
+    {
+      title: "Write binary file",
+      description: "Write base64 bytes to a file: overwrite (default), mode append, or at a byte offset for resumable chunked uploads. Send big files in chunks of about 1 MB or less and pass sha256: true on the last chunk to verify the whole file.",
+      inputSchema: {
+        path: z.string(),
+        data: z.string().describe("Base64 bytes"),
+        mode: z.enum(["overwrite", "append"]).optional(),
+        offset: z.number().int().min(0).optional().describe("Write at this byte offset instead (file is not truncated)"),
+        sha256: z.boolean().optional().describe("Return the SHA256 of the whole file after writing"),
+      },
+    },
+    async ({ path, data, mode, offset, sha256 }) => {
+      try {
+        const r = await writeBase64(resolve(path), data, { mode, offset, sha256 });
+        return text({ ...r, path: show(r.path) });
+      } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "download_url",
+    {
+      title: "Download a URL to the PC",
+      description: "Download an http(s) URL straight to a file on this PC, streamed, with its SHA256. The fastest way to move a big file to this machine: host it somewhere (a presigned link, a release asset) and call this. Writes a .part file and renames on success.",
+      inputSchema: {
+        url: z.string(),
+        path: z.string().describe("Destination file"),
+        expectSha256: z.string().optional().describe("Fail and delete the file if the SHA256 differs"),
+        maxSize: z.number().int().min(1).optional().describe("Abort if the file is bigger than this many bytes"),
+        timeoutMs: z.number().int().min(1000).max(3600000).optional().describe("Default 600000"),
+      },
+    },
+    async ({ url, path, expectSha256, maxSize, timeoutMs }) => {
+      try {
+        const r = await downloadUrl(url, resolve(path), { expectSha256, maxSize, timeoutMs: timeoutMs ?? 600000 });
+        return text({ ...r, path: show(r.path) });
+      } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
     "zip_compress",
     {
       title: "Compress to zip",
@@ -409,7 +508,7 @@ export function buildServer(config) {
       "gateway_tools",
       {
         title: "Reveal gateway tools (lazy entry)",
-        description: "Reveal this PC gateway's tools for the session. Lazy loading is on, so only this entry is visible until you call it. Categories - files: list_dir, read_text, write_text, stat_path, search_text, move_path, copy_path, delete_path, find_files, file_hash, zip_compress, zip_extract; shell and DSH: shell, dsh_run, dsh_sessions, sys_info; desktop: screenshot, screenshot_window, ui_tree, find_on_screen, screen_info, mouse_move, mouse_click, mouse_drag, mouse_scroll, type_text, key_press, list_windows, focus_window, window_control, open_app, list_processes, kill_process, clipboard_get, clipboard_set, notify, wait, find_color, find_image; browser: browser_launch, browser_pages, browser_navigate, browser_read, browser_click, browser_fill, browser_keys, browser_eval, browser_screenshot, browser_wait, browser_upload, browser_downloads, browser_pdf, browser_network, browser_cookies, browser_hover, browser_drag, browser_emulate. Call with no arguments to reveal all tools, or pass query (a word from a tool name or description, e.g. screenshot) or names to reveal only what you need. Revealed tools join your tool list from the next step and stay available until the session ends. Session errors: if any call fails with a no-session error (for example 'a kicked session must reconnect'), your session expired - the gateway sweeps sessions idle for 30 minutes, restarts drop all sessions, and the owner can kick a session from the panel. Do not investigate ports, services or config files; simply reconnect (send initialize again), call gateway_tools once more, and retry the failed tool. Multiple sessions may use this gateway at the same time; a new session never disconnects an existing one. Sessions from this machine itself (the local DSH bridge) get every tool revealed automatically at connect time and do not need this call.",
+        description: "Reveal this PC gateway's tools for the session. Lazy loading is on, so only this entry is visible until you call it. Categories - files: list_dir, read_text, write_text, read_file_base64, write_file_base64, download_url, stat_path, search_text, move_path, copy_path, delete_path, find_files, file_hash, zip_compress, zip_extract; shell and DSH: shell, job_status, job_kill, dsh_run, dsh_sessions, sys_info; desktop: screenshot, screenshot_window, ui_tree, find_on_screen, screen_info, mouse_move, mouse_click, mouse_drag, mouse_scroll, type_text, key_press, list_windows, focus_window, window_control, open_app, list_processes, kill_process, clipboard_get, clipboard_set, notify, wait, find_color, find_image; browser: browser_launch, browser_pages, browser_navigate, browser_read, browser_click, browser_fill, browser_keys, browser_eval, browser_screenshot, browser_wait, browser_upload, browser_downloads, browser_pdf, browser_network, browser_cookies, browser_hover, browser_drag, browser_emulate. Call with no arguments to reveal all tools, or pass query (a word from a tool name or description, e.g. screenshot) or names to reveal only what you need. Revealed tools join your tool list from the next step and stay available until the session ends. Session errors: if any call fails with a no-session error (for example 'a kicked session must reconnect'), your session expired - the gateway sweeps sessions idle for 30 minutes, restarts drop all sessions, and the owner can kick a session from the panel. Do not investigate ports, services or config files; simply reconnect (send initialize again), call gateway_tools once more, and retry the failed tool. Multiple sessions may use this gateway at the same time; a new session never disconnects an existing one. Sessions from this machine itself (the local DSH bridge) get every tool revealed automatically at connect time and do not need this call.",
         inputSchema: {
           query: z.string().optional().describe("Only reveal tools whose name or description contains this text"),
           names: z.array(z.string()).optional().describe("Only reveal these tool names"),
@@ -479,12 +578,24 @@ export function createApp(config) {
   if (authFailFile && existsSync(authFailFile)) {
     try { const arr = JSON.parse(readFileSync(authFailFile, "utf8")); if (Array.isArray(arr)) authFails.push(...arr.slice(-300)); } catch {}
   }
-  const recordAuthFail = (req) => {
-    authFails.push({ at: new Date().toISOString(), ip: String((req.headers && req.headers["x-forwarded-for"]) || (req.socket && req.socket.remoteAddress) || ""), method: req.method, path: req.originalUrl || req.url || "", userAgent: (typeof req.get === "function" ? req.get("user-agent") : "") || "" });
-    if (authFails.length > 300) authFails.splice(0, authFails.length - 300);
-    if (authFailFile) { try { writeFileSync(authFailFile, JSON.stringify(authFails, null, 1)); } catch {} }
+  // Written on a short timer, not per request: a flood of bad tokens must not
+  // turn into a flood of synchronous disk writes on the event loop.
+  let authFailTimer = null;
+  const flushAuthFails = () => {
+    authFailTimer = null;
+    if (authFailFile) writeFile(authFailFile, JSON.stringify(authFails, null, 1)).catch(() => {});
   };
-  const auth = bearerAuth(config, recordAuthFail);
+  const recordAuthFail = (req, addr) => {
+    authFails.push({ at: new Date().toISOString(), ip: (addr && addr.ip) || String((req.socket && req.socket.remoteAddress) || ""), via: (addr && addr.via) || "direct", blocked: !!(addr && addr.blocked), method: req.method, path: req.originalUrl || req.url || "", userAgent: (typeof req.get === "function" ? req.get("user-agent") : "") || "" });
+    if (authFails.length > 300) authFails.splice(0, authFails.length - 300);
+    if (!authFailTimer) { authFailTimer = setTimeout(flushAuthFails, 2000); authFailTimer.unref?.(); }
+  };
+  const authLimiter = createAuthLimiter({
+    maxFails: Number(process.env.DSH_MCP_AUTH_MAX_FAILS || 10),
+    windowMs: Number(process.env.DSH_MCP_AUTH_WINDOW_MS || 600000),
+    blockMs: Number(process.env.DSH_MCP_AUTH_BLOCK_MS || 900000),
+  });
+  const auth = bearerAuth(config, recordAuthFail, authLimiter);
   if (persistFile && existsSync(persistFile)) {
     try {
       const saved = JSON.parse(readFileSync(persistFile, "utf8"));
@@ -556,7 +667,8 @@ export function createApp(config) {
   sweep.unref?.();
 
   app.post("/mcp", async (req, res) => {
-    const clientIp = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "").split(",")[0].trim().replace(/^::ffff:/, "");
+    const callerAddr = clientAddress(req);
+    const clientIp = callerAddr.ip;
     const userAgent = req.headers["user-agent"] || "";
     const clientInfo = req.body?.params?.clientInfo ? { name: req.body.params.clientInfo.name || "", version: req.body.params.clientInfo.version || "" } : null;
     const caller = req.gatewayCaller || null;
@@ -671,7 +783,7 @@ export function createApp(config) {
             sessionId = sid;
             transports.set(sid, transport);
             sessions.set(sid, { id: sid, ip: clientIp, userAgent, client: clientInfo, connectedAt: new Date().toISOString(), lastSeen: new Date().toISOString(), requests: 0, lastTool: null, ops: [] });
-            if (lazyEnabled && (clientIp === "127.0.0.1" || clientIp === "::1")) {
+            if (lazyEnabled && callerAddr.local) {
               // Local clients are the owner's own DSH bridge and scripts on
               // this machine: reveal every tool right away so their agents
               // can call tools directly, with no gateway_tools ritual.
@@ -774,7 +886,7 @@ export function createApp(config) {
   app.get("/mcp", routeToSession);
   app.delete("/mcp", routeToSession);
 
-  app.get("/calls", auth, (req, res) => res.json({ count: toolLog.length, calls: toolLog.slice(-50), clients: [...clients.values()].sort((a, b) => String(b.lastSeen).localeCompare(String(a.lastSeen))), startedAt: new Date(startedAt).toISOString(), uptimeSec: Math.floor((Date.now() - startedAt) / 1000), tools: toolNames.map((n) => ({ name: n, enabled: !disabledTools.has(n) })), sessions: [...sessions.values()].sort((a, b) => String(b.connectedAt).localeCompare(String(a.connectedAt))), authFails: authFails.slice(-30).reverse(), authFailTotal: authFails.length, lazyTools: lazyEnabled, dangerPolicy, approvals: listApprovals(), fullLogBytes: (() => { try { return fullLogFile ? statSync(fullLogFile).size : 0; } catch { return 0; } })() }));
+  app.get("/calls", auth, (req, res) => res.json({ count: toolLog.length, calls: toolLog.slice(-50), clients: [...clients.values()].sort((a, b) => String(b.lastSeen).localeCompare(String(a.lastSeen))), startedAt: new Date(startedAt).toISOString(), uptimeSec: Math.floor((Date.now() - startedAt) / 1000), tools: toolNames.map((n) => ({ name: n, enabled: !disabledTools.has(n) })), sessions: [...sessions.values()].sort((a, b) => String(b.connectedAt).localeCompare(String(a.connectedAt))), authFails: authFails.slice(-30).reverse(), authFailTotal: authFails.length, authBlocked: authLimiter.snapshot(), lazyTools: lazyEnabled, dangerPolicy, approvals: listApprovals(), fullLogBytes: (() => { try { return fullLogFile ? statSync(fullLogFile).size : 0; } catch { return 0; } })() }));
 
   app.delete("/calls", auth, (req, res) => {
     toolLog.length = 0;

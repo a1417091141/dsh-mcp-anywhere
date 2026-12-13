@@ -40,6 +40,9 @@ powershell -File start-gateway.ps1 # 后台运行 + 放行防火墙（需管理�
 | `DSH_MCP_ROOT` | 用户主目录 | 相对路径与命令的基准目录 |
 | `DSH_MCP_TIMEOUT_MS` | 120000 | 单次命令/任务超时 |
 | `DSH_MCP_MAX_BYTES` | 1048576 | 单次回传上限，超出截断并标记 |
+| `DSH_MCP_AUTH_MAX_FAILS` | 10 | 同一地址在窗口期内令牌错误多少次后封禁 |
+| `DSH_MCP_AUTH_WINDOW_MS` | 600000 | 统计令牌错误的窗口（毫秒） |
+| `DSH_MCP_AUTH_BLOCK_MS` | 900000 | 封禁时长（毫秒）；本机直连从不封禁 |
 | `DSH_MCP_DSH_EXE` | 按宿主进程推导 | 驱动 DSH 用，一般不用设 |
 | `DSH_MCP_DSH_PROFILE` | headless | 驱动 DSH 用 |
 

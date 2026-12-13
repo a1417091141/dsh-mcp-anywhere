@@ -227,7 +227,7 @@ window.__ModuleLoader__.load({
       const secList = (conn && conn.authFails) || [];
       const fmtBytes = (n) => (n == null ? '' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB');
       const fmtDay = (iso) => { try { return new Date(iso).toLocaleString(); } catch { return ''; } };
-      const TOOL_ZH = { sys_info: '系统信息', list_dir: '列出目录', read_text: '读取文件', write_text: '写入文件', stat_path: '查看路径信息', search_text: '搜索文本', move_path: '移动或重命名', copy_path: '复制文件', delete_path: '删除文件', shell: '执行命令', dsh_run: '运行 DSH 任务', dsh_sessions: 'DSH 会话列表', screen_info: '屏幕信息', screenshot: '截屏', mouse_move: '移动鼠标', mouse_click: '点击鼠标', mouse_drag: '拖动鼠标', mouse_scroll: '滚动鼠标', type_text: '输入文字', key_press: '按键', list_windows: '窗口列表', focus_window: '聚焦窗口', open_app: '打开应用', list_processes: '进程列表', kill_process: '结束进程', clipboard_get: '读取剪贴板', clipboard_set: '写入剪贴板', screenshot_window: '窗口截图', find_on_screen: '屏幕找字', window_control: '窗口管理', notify: '弹窗提醒', wait: '等待', find_files: '按名找文件', file_hash: '文件哈希', zip_compress: '压缩', zip_extract: '解压', ui_tree: '界面结构树', browser_launch: '启动浏览器', browser_pages: '浏览器页面', browser_navigate: '页面导航', browser_read: '读取页面', browser_click: '点击元素', browser_fill: '填写表单', browser_keys: '页面按键', browser_eval: '页面执行脚本', browser_screenshot: '页面截图', browser_wait: '等待页面', browser_upload: '上传文件', browser_downloads: '下载管理', browser_pdf: '导出PDF', browser_network: '网络记录', browser_cookies: 'Cookie查看', browser_hover: '悬停元素', browser_drag: '页面拖拽', browser_emulate: '设备模拟', find_color: '屏幕找色', find_image: '屏幕找图', gateway_tools: '展开工具入口' };
+      const TOOL_ZH = { sys_info: '系统信息', list_dir: '列出目录', read_text: '读取文件', write_text: '写入文件', stat_path: '查看路径信息', search_text: '搜索文本', move_path: '移动或重命名', copy_path: '复制文件', delete_path: '删除文件', shell: '执行命令', dsh_run: '运行 DSH 任务', dsh_sessions: 'DSH 会话列表', screen_info: '屏幕信息', screenshot: '截屏', mouse_move: '移动鼠标', mouse_click: '点击鼠标', mouse_drag: '拖动鼠标', mouse_scroll: '滚动鼠标', type_text: '输入文字', key_press: '按键', list_windows: '窗口列表', focus_window: '聚焦窗口', open_app: '打开应用', list_processes: '进程列表', kill_process: '结束进程', clipboard_get: '读取剪贴板', clipboard_set: '写入剪贴板', screenshot_window: '窗口截图', find_on_screen: '屏幕找字', window_control: '窗口管理', notify: '弹窗提醒', wait: '等待', find_files: '按名找文件', file_hash: '文件哈希', zip_compress: '压缩', zip_extract: '解压', ui_tree: '界面结构树', browser_launch: '启动浏览器', browser_pages: '浏览器页面', browser_navigate: '页面导航', browser_read: '读取页面', browser_click: '点击元素', browser_fill: '填写表单', browser_keys: '页面按键', browser_eval: '页面执行脚本', browser_screenshot: '页面截图', browser_wait: '等待页面', browser_upload: '上传文件', browser_downloads: '下载管理', browser_pdf: '导出PDF', browser_network: '网络记录', browser_cookies: 'Cookie查看', browser_hover: '悬停元素', browser_drag: '页面拖拽', browser_emulate: '设备模拟', find_color: '屏幕找色', find_image: '屏幕找图', read_file_base64: '读取二进制文件', write_file_base64: '写入二进制文件', download_url: '下载到本机', job_status: '后台任务状态', job_kill: '结束后台任务', gateway_tools: '展开工具入口' };
       const maskToken = (t) => (!t || t.length <= 12 ? t : t.slice(0, 6) + '*'.repeat(t.length - 10) + t.slice(-4));
       const fmtTime = (iso) => { try { return new Date(iso).toLocaleTimeString(); } catch { return ''; } };
       const fmtDur = (sec) => { if (sec == null) return ''; const hh = Math.floor(sec / 3600); const mm = Math.floor((sec % 3600) / 60); const ss = Math.floor(sec % 60); return hh ? hh + '小时' + mm + '分' : mm ? mm + '分' + ss + '秒' : ss + '秒'; };
@@ -387,7 +387,7 @@ window.__ModuleLoader__.load({
                 openClient === c.id ? h('div', { style: css.block },
                   c.ops && c.ops.length
                     ? c.ops.slice(-10).reverse().map((o, j) => h('div', { key: j, style: { display: 'flex', flexDirection: 'column', gap: 1 } },
-                        h('div', { style: ['shell', 'delete_path', 'kill_process', 'write_text', 'move_path', 'dsh_run', 'browser_eval'].includes(o.tool) ? { ...css.meta, color: '#d92d20', fontWeight: 600 } : css.meta }, fmtTime(o.at) + '  ' + (o.tool || o.method || '-') + '  ' + o.ms + 'ms'),
+                        h('div', { style: ['shell', 'delete_path', 'kill_process', 'write_text', 'move_path', 'dsh_run', 'browser_eval', 'write_file_base64', 'download_url'].includes(o.tool) ? { ...css.meta, color: '#d92d20', fontWeight: 600 } : css.meta }, fmtTime(o.at) + '  ' + (o.tool || o.method || '-') + '  ' + o.ms + 'ms'),
                         o.detail ? h('div', { style: { ...css.hint, wordBreak: 'break-all' } }, o.detail) : null,
                         o.result ? h('div', { style: { ...css.hint, wordBreak: 'break-all' } }, '结果：' + o.result) : null,
                       ))
@@ -407,7 +407,7 @@ window.__ModuleLoader__.load({
           ),
           showTools ? h('div', { style: css.block },
             toolList.length ? toolList.map((t) => h('div', { key: t.name, style: css.row },
-              h('span', { style: ['shell', 'delete_path', 'kill_process', 'write_text', 'move_path', 'dsh_run', 'browser_eval'].includes(t.name) ? { ...css.meta, color: '#d92d20', fontWeight: 600 } : css.meta }, t.name),
+              h('span', { style: ['shell', 'delete_path', 'kill_process', 'write_text', 'move_path', 'dsh_run', 'browser_eval', 'write_file_base64', 'download_url'].includes(t.name) ? { ...css.meta, color: '#d92d20', fontWeight: 600 } : css.meta }, t.name),
               h('span', { style: css.hint }, TOOL_ZH[t.name] || ''),
               h('span', { style: css.meta }, t.enabled ? '可用' : '已禁用'),
               h('button', { style: css.button(false, false), disabled: busy, onClick: () => run(t.enabled ? '禁用工具' : '启用工具', () => post('/toggle-tool', { name: t.name, disabled: t.enabled })) }, t.enabled ? '禁用' : '启用'),
@@ -463,7 +463,7 @@ window.__ModuleLoader__.load({
           showLog ? h('div', { style: { ...css.block, maxHeight: 340, overflowY: 'auto' } },
             logEntries === null ? h('div', { style: css.hint }, '读取中…')
               : logEntries.length ? logEntries.map((e, i) => h('div', { key: i, style: { display: 'flex', flexDirection: 'column', gap: 1 } },
-                  h('div', { style: ['shell', 'delete_path', 'kill_process', 'write_text', 'move_path', 'dsh_run', 'browser_eval'].includes(e.tool) ? { ...css.meta, color: '#d92d20', fontWeight: 600 } : css.meta },
+                  h('div', { style: ['shell', 'delete_path', 'kill_process', 'write_text', 'move_path', 'dsh_run', 'browser_eval', 'write_file_base64', 'download_url'].includes(e.tool) ? { ...css.meta, color: '#d92d20', fontWeight: 600 } : css.meta },
                     fmtDay(e.at) + '  ' + (e.tool ? (TOOL_ZH[e.tool] || e.tool) + '（' + e.tool + '）' : e.method || '-') + (e.ms != null ? '  ' + e.ms + 'ms' : '') + (e.ip ? '  ' + e.ip : '') + (e.caller ? '  ' + e.caller : '')),
                   e.detail ? h('div', { style: { ...css.hint, wordBreak: 'break-all' } }, e.detail) : null,
                   e.result ? h('div', { style: { ...css.hint, wordBreak: 'break-all' } }, '结果：' + e.result) : null,
@@ -508,7 +508,7 @@ window.__ModuleLoader__.load({
       const [open, setOpen] = useState(false);
       const running = status ? status.running : null;
       const approvals = (status && status.connections && status.connections.approvals) || [];
-      const DANGER_ZH = { shell: '执行命令', delete_path: '删除文件', kill_process: '结束进程', write_text: '写入文件', move_path: '移动或重命名', dsh_run: '运行 DSH 任务', browser_eval: '页面执行脚本' };
+      const DANGER_ZH = { shell: '执行命令', delete_path: '删除文件', kill_process: '结束进程', write_text: '写入文件', move_path: '移动或重命名', dsh_run: '运行 DSH 任务', browser_eval: '页面执行脚本', write_file_base64: '写入二进制文件', download_url: '下载到本机' };
       useEffect(() => {
         const timer = setInterval(() => { refresh().catch(() => {}); }, 4000);
         return () => clearInterval(timer);

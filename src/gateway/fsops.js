@@ -171,3 +171,100 @@ export async function findFiles(rootPath, { pattern, maxResults = 100 } = {}) {
   return { files, truncated };
 }
 export { existsSync, mkdirSync, statSync, rmSync };
+
+/** Read raw bytes as base64, by byte range, so binary files (images, zips,
+ * installers) can be pulled in chunks. The chunk is capped by maxBytes. */
+export async function readBase64(filePath, { offset = 0, length, maxBytes }) {
+  const info = await stat(filePath);
+  if (info.isDirectory()) throw new Error("path is a directory");
+  const cap = Math.max(1, Math.min(length ?? maxBytes, maxBytes));
+  const start = Math.min(Math.max(0, offset), info.size);
+  const end = Math.min(info.size, start + cap);
+  const { open } = await import("node:fs/promises");
+  const fh = await open(filePath, "r");
+  try {
+    const buf = Buffer.alloc(end - start);
+    let read = 0;
+    while (read < buf.length) {
+      const r = await fh.read(buf, read, buf.length - read, start + read);
+      if (r.bytesRead === 0) break;
+      read += r.bytesRead;
+    }
+    return { path: filePath, size: info.size, offset: start, bytes: read, nextOffset: start + read, eof: start + read >= info.size, data: buf.subarray(0, read).toString("base64") };
+  } finally { await fh.close(); }
+}
+
+/** Write base64 bytes: overwrite, append, or at a byte offset (resumable
+ * chunked upload). Returns the file size, and its SHA256 when asked. */
+export async function writeBase64(filePath, data, { mode = "overwrite", offset, sha256 = false } = {}) {
+  const clean = String(data).replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(clean)) throw new Error("data is not valid base64");
+  const buf = Buffer.from(clean, "base64");
+  await mkdir(dirname(filePath), { recursive: true });
+  const { open } = await import("node:fs/promises");
+  if (offset !== undefined) {
+    const fh = await open(filePath, existsSync(filePath) ? "r+" : "w+");
+    try { await fh.write(buf, 0, buf.length, offset); } finally { await fh.close(); }
+  } else if (mode === "append") await writeFile(filePath, buf, { flag: "a" });
+  else await writeFile(filePath, buf);
+  const info = await stat(filePath);
+  const out = { path: filePath, wrote: buf.length, size: info.size, mode: offset !== undefined ? "offset" : mode };
+  if (sha256) out.sha256 = await hashFile(filePath, "sha256");
+  return out;
+}
+
+export async function hashFile(filePath, algorithm = "sha256") {
+  const { createHash } = await import("node:crypto");
+  const hash = createHash(algorithm);
+  await new Promise((ok, bad) => {
+    const s = createReadStream(filePath);
+    s.on("data", (c) => hash.update(c));
+    s.on("end", ok);
+    s.on("error", bad);
+  });
+  return hash.digest("hex");
+}
+
+/** Download a URL straight to a file on this PC (streams, no size cap beyond
+ * maxSize). Writes to a .part file first and renames on success. */
+export async function downloadUrl(url, filePath, { timeoutMs = 600000, maxSize, headers, expectSha256 } = {}) {
+  let u;
+  try { u = new URL(url); } catch { throw new Error("invalid url"); }
+  if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error("only http and https urls are supported");
+  await mkdir(dirname(filePath), { recursive: true });
+  const part = filePath + ".part";
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const started = Date.now();
+  try {
+    const res = await fetch(u, { signal: ctrl.signal, headers: headers || {}, redirect: "follow" });
+    if (!res.ok || !res.body) throw new Error("HTTP " + res.status + " " + res.statusText);
+    const declared = Number(res.headers.get("content-length")) || null;
+    if (maxSize && declared && declared > maxSize) throw new Error("file is " + declared + " bytes, over maxSize " + maxSize);
+    const { createHash } = await import("node:crypto");
+    const hash = createHash("sha256");
+    const out = createWriteStream(part);
+    let size = 0;
+    try {
+      for await (const chunk of res.body) {
+        size += chunk.length;
+        if (maxSize && size > maxSize) throw new Error("download exceeded maxSize " + maxSize);
+        hash.update(chunk);
+        if (!out.write(chunk)) await new Promise((ok) => out.once("drain", ok));
+      }
+      await new Promise((ok, bad) => out.end((e) => (e ? bad(e) : ok())));
+    } catch (e) {
+      out.destroy();
+      throw e;
+    }
+    const digest = hash.digest("hex");
+    if (expectSha256 && digest.toLowerCase() !== String(expectSha256).toLowerCase()) throw new Error("sha256 mismatch: got " + digest);
+    await rm(filePath, { force: true });
+    await rename(part, filePath);
+    return { path: filePath, bytes: size, sha256: digest, contentType: res.headers.get("content-type") || null, durationMs: Date.now() - started };
+  } catch (e) {
+    try { rmSync(part, { force: true }); } catch {}
+    if (e && e.name === "AbortError") throw new Error("download timed out after " + timeoutMs + " ms");
+    throw e;
+  } finally { clearTimeout(timer); }
+}

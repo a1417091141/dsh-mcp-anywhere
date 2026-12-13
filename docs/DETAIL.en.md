@@ -1,6 +1,6 @@
 # Gateway control
 
-Starts, stops and re-keys the public MCP gateway that exposes this machine. External MCP clients can then work with this Windows PC over the network — files, shell commands, tasks delegated to DSH, and full desktop control (screen, mouse, keyboard, windows, clipboard, UI tree) — 57 tools in total. DSH's own sessions get the same tools automatically.
+Starts, stops and re-keys the public MCP gateway that exposes this machine. External MCP clients can then work with this Windows PC over the network — files, shell commands, tasks delegated to DSH, and full desktop control (screen, mouse, keyboard, windows, clipboard, UI tree) — 62 tools in total. DSH's own sessions get the same tools automatically.
 
 Repository: https://github.com/a1417091141/dsh-mcp-anywhere
 
@@ -30,16 +30,16 @@ The plugin's intro and panel on the DSH Plugins page, where the gateway is start
 - **Bearer token** — paste a replacement and press **Save token**, or press **Generate new token** for a random 43-character one. Saving applies immediately, no gateway restart needed, and DSH's own bridge configuration is re-synced automatically. An empty token is refused.
 - **Copy connection config** — address plus token as a ready-to-paste MCP client configuration.
 - **Connections** — live sessions, grouped by IP (one row per IP, however many sessions it holds), with request counts, connect/last-seen times, the last tool called, and the client name. **Operation log** shows the IP's 10 most recent calls with parameter and result summaries (dangerous calls are marked red). **Kick** disconnects every session of that IP — it is not an IP ban; the client can reconnect. **Clear records** wipes call statistics only, never live sessions.
-- **Tool toggles** — each of the 57 tools can be enabled or disabled, effective immediately for all sessions; disabled tools disappear from clients' tool lists. High-risk tools (`shell`, `delete_path`, `kill_process`, `write_text`, `move_path`, `dsh_run`, `browser_eval`) are shown in red.
+- **Tool toggles** — each of the 62 tools can be enabled or disabled, effective immediately for all sessions; disabled tools disappear from clients' tool lists. High-risk tools (`shell`, `delete_path`, `kill_process`, `write_text`, `move_path`, `dsh_run`, `browser_eval`, `write_file_base64`, `download_url`) are shown in red.
 - **High-risk policy** — those tools can also be gated as a group: allow all (default), prompt (each call pops up a dialog in DSH showing exactly what it wants to do; it runs only after the owner clicks Allow, and auto-denies after 90 seconds), or deny outright. Set in the panel; applies to the running gateway immediately.
 - **Connection history** — per-client aggregates: first/last seen, total requests, all IPs used.
 - **Security log** — failed-authentication attempts (time and source IP), the latest 30 plus a total count.
 - **Full log** — every call is also appended to `calls-full-log.jsonl` in the state directory; the panel shows its size, can browse the latest 150 entries in place (localized tool names, local times, parameter and result summaries), open the raw file, or clear it.
 - **Gateway settings** — port, bind address, command timeout, max response bytes, public address, gateway directory, start-on-boot. Port and bind changes need a gateway restart to take effect.
 
-## Tools (57)
+## Tools (62)
 
-- **Files & system**: sys_info, list_dir, read_text, write_text, stat_path, search_text, find_files, file_hash, zip_compress, zip_extract, move_path, copy_path, delete_path, shell
+- **Files & system**: sys_info, list_dir, read_text, write_text, read_file_base64 / write_file_base64 (chunked binary read/write with offsets and whole-file SHA256), download_url (stream a URL straight to a file on the PC with SHA256 check), stat_path, search_text, find_files, file_hash, zip_compress, zip_extract, move_path, copy_path, delete_path, shell (background: true returns a jobId at once), job_status, job_kill
 - **DSH**: dsh_run, dsh_sessions
 - **Desktop**: screen_info, screenshot (supports scale factor and JPEG output for much smaller remote transfers), screenshot_window (same options), find_on_screen, ui_tree, mouse_move, mouse_click, mouse_drag, mouse_scroll, type_text, key_press, list_windows, focus_window, window_control, open_app, list_processes, kill_process, clipboard_get, clipboard_set, notify, wait
 

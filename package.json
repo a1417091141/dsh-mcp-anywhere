@@ -1,6 +1,6 @@
 {
   "name": "dsh-mcp-anywhere",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -38,7 +38,7 @@
     "zod": "^3.25.76"
   },
   "license": "MIT",
-  "description": "DSH plugin + MCP gateway: let any MCP client remotely control this Windows PC — files, shell, desktop, browser (57 tools)",
+  "description": "DSH plugin + MCP gateway: let any MCP client remotely control this Windows PC — files, shell, desktop, browser (62 tools)",
   "keywords": [
     "mcp",
     "dsh",

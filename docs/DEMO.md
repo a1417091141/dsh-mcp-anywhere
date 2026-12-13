@@ -7,13 +7,13 @@
 
 - 演示代码：v1.4.0 发布前的最终代码（演示时版本号尚未更新，握手返回的仍是 1.3.1）
 - 客户端流程：`initialize` 握手 → 调用 `gateway_tools` 展开工具 → 逐个调用工具
-- 工具总数：57 个工作工具 + 1 个展开入口 `gateway_tools`
+- 工具总数：62 个工作工具 + 1 个展开入口 `gateway_tools`
 
 ---
 
 ## 0. 连接与展开工具
 
-新的 MCP 会话默认只露出一个展开入口，调用一次后其余 57 个工具才进入工具表（省上下文）：
+新的 MCP 会话默认只露出一个展开入口，调用一次后其余 62 个工具才进入工具表（省上下文）：
 
 ```json
 // initialize 返回
@@ -21,7 +21,7 @@
   "serverInfo": { "name": "dsh-mcp-anywhere", "version": "1.3.1" } }
 
 // 调用 gateway_tools 后
-{ "revealed": 57, "tools": [ { "name": "sys_info", "description": "..." }, ... ] }
+{ "revealed": 62, "tools": [ { "name": "sys_info", "description": "..." }, ... ] }
 ```
 
 ## 1. 文件操作

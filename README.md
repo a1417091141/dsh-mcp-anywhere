@@ -1,8 +1,8 @@
 # dsh-mcp-anywhere：DSH 远程控制网关插件
 
-[![version](https://img.shields.io/badge/version-v1.5.2-blue)](https://github.com/a1417091141/dsh-mcp-anywhere/releases) ![license](https://img.shields.io/badge/license-MIT-green) ![tools](https://img.shields.io/badge/tools-57-orange) ![platform](https://img.shields.io/badge/platform-Windows-lightblue) ![IPv6](https://img.shields.io/badge/IPv6-dual--stack-purple)
+[![version](https://img.shields.io/badge/version-v1.6.0-blue)](https://github.com/a1417091141/dsh-mcp-anywhere/releases) ![license](https://img.shields.io/badge/license-MIT-green) ![tools](https://img.shields.io/badge/tools-62-orange) ![platform](https://img.shields.io/badge/platform-Windows-lightblue) ![IPv6](https://img.shields.io/badge/IPv6-dual--stack-purple)
 
-给 DeepSeek Harness（DSH）用的插件 + MCP 网关服务。装好后，外部 MCP 客户端可以通过网络连接这台 Windows 电脑：读写文件、执行命令、派活给 DSH，另外还有完整的桌面控制和真实浏览器自动化（读页面、点元素、填表单、执行脚本），共 **57 个工具**，支持 IPv4 / IPv6 双栈接入，全部由一块内置面板统一管理。
+给 DeepSeek Harness（DSH）用的插件 + MCP 网关服务。装好后，外部 MCP 客户端可以通过网络连接这台 Windows 电脑：读写文件、执行命令、派活给 DSH，另外还有完整的桌面控制和真实浏览器自动化（读页面、点元素、填表单、执行脚本），共 **62 个工具**，支持 IPv4 / IPv6 双栈接入，全部由一块内置面板统一管理。
 
 仓库地址：https://github.com/a1417091141/dsh-mcp-anywhere
 
@@ -16,7 +16,7 @@
 - [独立运行（不用 DSH）](#独立运行不用-dsh)
 - [管理面板](#管理面板)
 - [高危操作策略](#高危操作策略)
-- [工具清单（57 个）](#工具清单57-个)
+- [工具清单（62 个）](#工具清单62-个)
 - [安全警告（重要）](#安全警告重要)
 - [常见问题](#常见问题)
 
@@ -33,7 +33,7 @@
 
 选「弹窗确认」时，高危调用会先停住，面板弹出批准框显示工具名与具体内容，点允许才执行，90 秒超时自动拒绝。
 
-**English** — Turn a Windows PC into a network MCP server for DeepSeek Harness (DSH): files, shell, full desktop control, real browser automation and DSH task delegation behind a bearer token — 57 tools, managed from a built-in panel with connection history, per-tool toggles, a high-risk approval policy, security logs and one-click self-update. Works with any MCP client, not just DSH. Full English documentation: [docs/DETAIL.en.md](docs/DETAIL.en.md). A live, captured tool-usage walkthrough is in [docs/DEMO.md](docs/DEMO.md).
+**English** — Turn a Windows PC into a network MCP server for DeepSeek Harness (DSH): files, shell, full desktop control, real browser automation and DSH task delegation behind a bearer token — 62 tools, managed from a built-in panel with connection history, per-tool toggles, a high-risk approval policy, security logs and one-click self-update. Works with any MCP client, not just DSH. Full English documentation: [docs/DETAIL.en.md](docs/DETAIL.en.md). A live, captured tool-usage walkthrough is in [docs/DEMO.md](docs/DEMO.md).
 
 ## 功能总览
 
@@ -41,7 +41,7 @@
 - **桌面控制**：截图（支持缩放与 JPEG 输出）、OCR 找字、找色、找图、界面结构树、鼠标键盘、窗口管理、进程管理、剪贴板
 - **浏览器自动化**：基于 CDP 驱动 Edge/Chrome 等 Chromium 浏览器——读页面、点元素、填表单、执行脚本、导出 PDF、看网络请求、管理 Cookie、设备模拟，支持 iframe 与多标签页
 - **DSH 联动**：把任务派给本机 DSH 并拿回结果；DSH 桌面会话也会自动接入同一套工具
-- **安全管控**：Bearer 令牌鉴权；高危操作三档策略（全部允许 / 弹窗确认 / 全部禁止）；连接与安全日志可审计
+- **安全管控**：Bearer 令牌鉴权，同一地址 10 分钟内令牌错 10 次即封禁 15 分钟（防暴力猜测，本机直连不受影响）；高危操作三档策略（全部允许 / 弹窗确认 / 全部禁止）；连接与安全日志可审计
 - **管理面板**：运行状态、连接者、工具开关、浏览器设置、版本更新，都在 DSH 里点开即用
 - **光标控制指示**：智能体操作鼠标键盘时，光标旁显示圆环和它的名字，一眼看出谁在控制（面板可关）
 - **IPv6 双栈**：网关同时监听 IPv4 与 IPv6；电脑有公网 IPv6 时可直连、无需端口转发，面板「对外地址」会直接列出公网 IPv6 地址并可一键复制
@@ -122,6 +122,7 @@
 ### 常见问题（智能体自查）
 
 - 返回 401：令牌不对或已被更换，找主人要当前令牌，不要反复重试。
+- 返回 429：同一地址令牌错误次数过多，已被临时封禁，按 Retry-After 等待后再试。
 - 连接被拒 / 端口无响应：网关没启动，请主人从面板启动，或确认这台电脑开着、DSH 在运行。
 - 装完后插件不加载：多半是还没在「设置 → 插件」里批准，或批准后文件又被改动过，需要重新批准并重启 DSH。
 
@@ -160,20 +161,20 @@
 
 ## 高危操作策略
 
-这几类工具威力大、风险高：`shell`（执行命令）、`delete_path`、`write_text`、`move_path`、`kill_process`、`dsh_run`、`browser_eval`（页面执行脚本）。面板「网关设置 → 高危操作」提供三档统一管控，保存后立即对运行中的网关生效，不用重启：
+这几类工具威力大、风险高：`shell`（执行命令）、`delete_path`、`write_text`、`move_path`、`kill_process`、`dsh_run`、`browser_eval`、`write_file_base64`、`download_url`（页面执行脚本）。面板「网关设置 → 高危操作」提供三档统一管控，保存后立即对运行中的网关生效，不用重启：
 
 - **全部允许**（默认）：调用直接执行
 - **弹窗确认**：每次调用先停住，DSH 界面弹窗显示工具名与具体内容（命令原文、要写入的文件与内容预览、要结束的进程等），机主点「允许执行」才真正执行；90 秒无人批准自动拒绝
 - **全部禁止**：这类调用直接拒绝
 
-## 工具清单（57 个）
+## 工具清单（62 个）
 
-- **文件与系统（14）**：sys_info、list_dir、read_text、write_text、stat_path、search_text、find_files、file_hash、zip_compress、zip_extract、move_path、copy_path、delete_path、shell
+- **文件与系统（19）**：sys_info、list_dir、read_text、write_text、read_file_base64、write_file_base64（二进制分片读写，支持偏移续传与整文件 SHA256 校验）、download_url（让电脑直接下载网址到本地，流式写入并校验 SHA256）、stat_path、search_text、find_files、file_hash、zip_compress、zip_extract、move_path、copy_path、delete_path、shell（支持 background 后台运行）、job_status、job_kill（后台任务状态与结束）
 - **DSH 联动（2）**：dsh_run（把任务派给本机 DSH 并拿回结果）、dsh_sessions（列出 DSH 会话）
 - **桌面控制（23）**：screen_info、screenshot（截图，支持区域、scale 缩放与 JPEG 输出）、screenshot_window（截单个窗口）、find_on_screen（OCR 找字，返回行/词坐标）、find_color（找色）、find_image（找图）、ui_tree（界面结构树）、mouse_move、mouse_click、mouse_drag、mouse_scroll、type_text、key_press、list_windows、focus_window、window_control、open_app、list_processes、kill_process、clipboard_get、clipboard_set、notify、wait
 - **浏览器控制（18）**：browser_launch、browser_pages、browser_navigate（打开网址、前进、后退、刷新）、browser_read（读正文与可交互元素，带引用编号，支持 iframe）、browser_click、browser_fill（按引用编号、CSS 选择器或可见文字操作）、browser_keys、browser_eval、browser_screenshot（可整页）、browser_wait、browser_upload、browser_downloads、browser_pdf（导出 PDF）、browser_network（网络请求记录）、browser_cookies、browser_hover、browser_drag、browser_emulate（设备模拟）
 
-外加一个按需展开模式的展开入口 gateway_tools（不算在 57 个里）。
+外加一个按需展开模式的展开入口 gateway_tools（不算在 62 个里）。
 
 ### 浏览器控制说明
 

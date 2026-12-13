@@ -39,6 +39,9 @@
 | `DSH_MCP_DANGER_POLICY` | allow | 高危操作策略：`allow` 全部允许 / `prompt` 弹窗确认 / `deny` 全部禁止。注意独立运行没有面板，`prompt` 时没有地方点批准、调用会等到超时被拒，远程使用请用 `allow` 或 `deny` |
 | `DSH_MCP_TIMEOUT_MS` | 120000 | 单次命令/任务超时（毫秒） |
 | `DSH_MCP_MAX_BYTES` | 1048576 | 单次回传上限（字节），超出截断 |
+| `DSH_MCP_AUTH_MAX_FAILS` | 10 | 同一地址在窗口期内令牌错误多少次后封禁 |
+| `DSH_MCP_AUTH_WINDOW_MS` | 600000 | 统计令牌错误的窗口（毫秒） |
+| `DSH_MCP_AUTH_BLOCK_MS` | 900000 | 封禁时长（毫秒）；本机直连从不封禁 |
 | `DSH_MCP_BROWSER_HEADLESS` | 不设 | 设为 `1` 时浏览器工具无头运行（不显示窗口） |
 
 推荐把配置写成一个启动脚本，双击就能跑。在网关目录里新建 `run-gateway.cmd`：
