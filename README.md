@@ -96,7 +96,6 @@
    - Release 包：从 [Releases](https://github.com/a1417091141/dsh-mcp-anywhere/releases) 下载最新版 `dsh-mcp-anywhere-X.Y.Z.tgz`，解压到任意目录，再到 DSH「插件 → 添加插件」选择该目录（依赖已打包）。
    - Git 克隆：`git clone https://github.com/a1417091141/dsh-mcp-anywhere.git`，然后在仓库根目录执行 `npm install`（只有这种方式需要装依赖）。
 2. 重启 DSH。
-3. 请主人在 DSH「设置 → 插件」中批准本插件（插件文件有任何改动后，都需要重新批准一次）。
 4. 在插件面板点「启动网关」（若设置里开了「跟随DSH启动」，重启 DSH 后会自动启动，无需这一步）。
 5. 读取令牌：`%USERPROFILE%\.dsh\dsh-mcp-anywhere\token.txt`（首次启动自动生成）。
 6. 自检：请求 `GET http://127.0.0.1:8787/health`，返回版本号与工具数即网关正常。再按 MCP 协议验证一次：向 `http://127.0.0.1:8787/mcp` 发送 `initialize`（请求头带 `Authorization: Bearer <令牌>`），保存返回的 `mcp-session-id`，发送 `notifications/initialized` 后调用 `sys_info`，能返回系统信息即全链路通。
