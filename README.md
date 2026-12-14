@@ -1,6 +1,8 @@
 # dsh-mcp-anywhere：DSH 远程控制网关插件
 
 [![version](https://img.shields.io/badge/version-v1.6.0-blue)](https://github.com/a1417091141/dsh-mcp-anywhere/releases) ![license](https://img.shields.io/badge/license-MIT-green) ![tools](https://img.shields.io/badge/tools-62-orange) ![platform](https://img.shields.io/badge/platform-Windows-lightblue) ![IPv6](https://img.shields.io/badge/IPv6-dual--stack-purple)
+[![dsh.so risk](https://cdn.dsh.so/badge/dsh-mcp-anywhere-a1417091141.svg)](https://www.dsh.so/artifact/dsh-mcp-anywhere-a1417091141/?ref=badge)
+[![dsh.so install · dsh 0.2.3-alpha.4](https://cdn.dsh.so/badge/install/dsh-mcp-anywhere-a1417091141@0.2.3-alpha.4.svg)](https://www.dsh.so/artifact/dsh-mcp-anywhere-a1417091141/?ref=badge-install)
 
 给 DeepSeek Harness（DSH）用的插件 + MCP 网关服务。装好后，外部 MCP 客户端可以通过网络连接这台 Windows 电脑：读写文件、执行命令、派活给 DSH，另外还有完整的桌面控制和真实浏览器自动化（读页面、点元素、填表单、执行脚本），共 **62 个工具**，支持 IPv4 / IPv6 双栈接入，全部由一块内置面板统一管理。
 
