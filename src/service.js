@@ -1,6 +1,7 @@
 import { clearPersistedLog, getStatus, readToken, startGateway, stopGateway, writeToken } from "../src/gateway.js";
 import { applyUpdate as applyUpdateNow, checkUpdate as checkUpdateNow, updateInfo } from "../src/update.js";
 import { loadSettings, saveSettings } from "../src/settings.js";
+import { applyBootAutostart } from "../src/boot-autostart.js";
 import { endpointsFor } from "../src/endpoints.js";
 
 /**
@@ -54,6 +55,7 @@ export class GatewayControl {
    * gateway immediately, no restart needed. */
   async updateSettings(patch) {
     const next = saveSettings(patch);
+    if (next.bootAutostart || (patch && patch.bootAutostart !== undefined)) applyBootAutostart(next);
     if (patch && patch.dangerPolicy !== undefined) {
       try { await this.setDangerPolicy(next.dangerPolicy); } catch { /* gateway stopped: the launch env applies it next start */ }
     }

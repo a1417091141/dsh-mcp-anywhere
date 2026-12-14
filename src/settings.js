@@ -12,6 +12,8 @@ export const DEFAULTS = {
   autostart: false,
   /** Stop the gateway when the host closes (the start side is the autostart flag). */
   followDshStop: false,
+  /** Launch the gateway at Windows logon via a scheduled task (no DSH needed). */
+  bootAutostart: false,
   /** Optional literal public address; empty means detect it. */
   publicHost: "",
   /** Directory holding the gateway program. */
@@ -54,6 +56,7 @@ export function normalize(patch = {}) {
   }
   if (patch.autostart !== undefined) next.autostart = Boolean(patch.autostart);
   if (patch.followDshStop !== undefined) next.followDshStop = Boolean(patch.followDshStop);
+  if (patch.bootAutostart !== undefined) next.bootAutostart = Boolean(patch.bootAutostart);
   if (patch.publicHost !== undefined) next.publicHost = String(patch.publicHost).trim();
   if (patch.dir !== undefined) {
     const dir = String(patch.dir).trim();
