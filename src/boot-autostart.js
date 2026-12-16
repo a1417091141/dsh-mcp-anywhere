@@ -6,9 +6,10 @@ import { stateDir } from "./gateway.js";
 /**
  * Boot autostart: a Windows scheduled task that launches the gateway at
  * logon, without needing DSH to be opened first. The task runs a hidden
- * VBScript launcher (no console window) that sets the same env the panel
- * start uses and runs server.js on the host runtime
- * (ELECTRON_RUN_AS_NODE when the host is the DSH Electron binary).
+ * VBScript launcher (no console window) that runs a .cmd shim; the .cmd
+ * sets the env (ELECTRON_RUN_AS_NODE etc.) and runs server.js on the host
+ * runtime. Env must be set inside the .cmd: WScript.Shell Environment
+ * values do not reach the child process, which made the DSH GUI open.
  */
 const TASK_NAME = "DshMcpAnywhereBoot";
 
@@ -29,16 +30,19 @@ function writeShim(settings) {
     ["DSH_MCP_CURSOR_INDICATOR", settings.cursorIndicator === false ? "0" : "1"],
   ];
   if (settings.browserHeadless) env.push(["DSH_MCP_BROWSER_HEADLESS", "1"]);
-  // Env vars must be set by cmd, not WScript.Shell Environment: the latter
-  // does not reach the child, so ELECTRON_RUN_AS_NODE was lost and the DSH
-  // GUI opened at logon instead of the gateway.
-  const sets = env.map(([k, v]) => "set " + k + "=" + v).join("&& ");
-  const lines = [
-    'Set sh = CreateObject("WScript.Shell")',
-    'sh.CurrentDirectory = "' + settings.dir.replace(/"/g, '""') + '"',
-    'sh.Run "cmd /c ' + sets + '&& ""' + process.execPath.replace(/"/g, '""') + '"" server.js", 0, False',
+  const cmdPath = join(dir, "boot-start.cmd");
+  const cmd = [
+    "@echo off",
+    ...env.map(([k, v]) => "set " + k + "=" + v),
+    'cd /d "' + settings.dir + '"',
+    '"' + process.execPath + '" server.js',
   ];
-  writeFileSync(shimPath(), lines.join("\r\n") + "\r\n");
+  writeFileSync(cmdPath, cmd.join("\r\n") + "\r\n");
+  const vbs = [
+    'Set sh = CreateObject("WScript.Shell")',
+    'sh.Run "cmd /c ""' + cmdPath + '""", 0, False',
+  ];
+  writeFileSync(shimPath(), vbs.join("\r\n") + "\r\n");
 }
 
 function schtasks(args) {
