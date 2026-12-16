@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { stateDir } from "./gateway.js";
 
 /**
@@ -31,11 +31,15 @@ function writeShim(settings) {
   ];
   if (settings.browserHeadless) env.push(["DSH_MCP_BROWSER_HEADLESS", "1"]);
   const cmdPath = join(dir, "boot-start.cmd");
+  // Prefer DSH's bundled node.exe: the DSH GUI exe ignores
+  // ELECTRON_RUN_AS_NODE when launched cold, opening the DSH window.
+  const bundledNode = join(dirname(process.execPath), "resources", "runtime", "primary-runtime", "dependencies", "node", "bin", "node.exe");
+  const runtime = existsSync(bundledNode) ? bundledNode : process.execPath;
   const cmd = [
     "@echo off",
     ...env.map(([k, v]) => "set " + k + "=" + v),
     'cd /d "' + settings.dir + '"',
-    '"' + process.execPath + '" server.js',
+    '"' + runtime + '" server.js',
   ];
   writeFileSync(cmdPath, cmd.join("\r\n") + "\r\n");
   const vbs = [
