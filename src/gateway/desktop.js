@@ -330,6 +330,20 @@ function parseJson(out, fallback) {
 const csEnv = () => ({ DSK_CS: Buffer.from(CS_SOURCE, "utf8").toString("base64") });
 const b64 = (s) => Buffer.from(s, "utf8").toString("base64");
 
+const shotBaselines = new Map();
+function frameChanged(key, fp) {
+  if (!fp) return true;
+  const prev = shotBaselines.get(key);
+  shotBaselines.set(key, fp);
+  if (!prev || prev.length !== fp.length) return true;
+  let diff = 0;
+  for (let i = 0; i < fp.length; i++) if (Math.abs(fp[i] - prev[i]) > 12) diff++;
+  return diff / fp.length > 0.002;
+}
+function decodeFp(b64) {
+  try { return b64 ? [...Buffer.from(b64, "base64")] : null; } catch { return null; }
+}
+
 export function registerDesktopTools(registerTool, config, { text, failure }) {
   registerTool(
     "screen_info",
@@ -357,27 +371,28 @@ $screens = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { @{ dev
     {
       title: "Take a screenshot",
       description:
-        "Capture the screen (or one region) and return it as an image. Token-lean by default (maxWidth 1280, jpeg): prefer a region (x/y/width/height) or screenshot_window when you know the target area, and scale=0.5 for layout-only checks; raise maxWidth or use format png only when you must read tiny text. Coordinates are virtual-screen pixels; omit them for the full screen. Full-screen results report virtualWidth/virtualHeight and the image width/height — map image points to click coordinates by multiplying by virtualWidth/width. Region results also report regionX/regionY/regionWidth/regionHeight (the requested rectangle) alongside the image width/height — map with regionX + imageX * (regionWidth/width), regionY + imageY * (regionHeight/height).",
+        "Capture the screen (or one region) and return it as an image. Token-lean by default (maxWidth 1024, jpeg q55): prefer a region (x/y/width/height) or screenshot_window when you know the target area, and scale=0.5 for layout-only checks; raise maxWidth or use format png only when you must read tiny text. Coordinates are virtual-screen pixels; omit them for the full screen. Full-screen results report virtualWidth/virtualHeight and the image width/height — map image points to click coordinates by multiplying by virtualWidth/width. Region results also report regionX/regionY/regionWidth/regionHeight (the requested rectangle) alongside the image width/height — map with regionX + imageX * (regionWidth/width), regionY + imageY * (regionHeight/height).",
       inputSchema: {
         x: z.number().int().optional(),
         y: z.number().int().optional(),
         width: z.number().int().min(1).max(16384).optional(),
         height: z.number().int().min(1).max(16384).optional(),
-        maxWidth: z.number().int().min(16).max(7680).optional().describe("Downscale if wider than this (default 1280)"),
+        maxWidth: z.number().int().min(16).max(7680).optional().describe("Downscale if wider than this (default 1024)"),
         scale: z.number().min(0.05).max(1).optional().describe("Shrink by this factor after capture, e.g. 0.5 halves both dimensions"),
         format: z.enum(["png", "jpeg"]).optional().describe("Image format (default jpeg; png only when pixel-exact)"),
-        quality: z.number().int().min(1).max(100).optional().describe("JPEG quality (default 80)"),
+        quality: z.number().int().min(1).max(100).optional().describe("JPEG quality (default 55)"),
         savePath: z.string().optional().describe("Also save the image to this file on the PC (for clients that cannot display images; read it back with read_file_base64)"),
         returnImage: z.boolean().optional().describe("Set false with savePath to skip the inline image and return only the metadata (default true)"),
+        force: z.boolean().optional().describe("Bypass frame-diff skip: always return the image even if the screen looks unchanged since the last screenshot of the same target"),
       },
     },
-    async ({ x, y, width, height, maxWidth, scale, format, quality, savePath, returnImage }) => {
+    async ({ x, y, width, height, maxWidth, scale, format, quality, savePath, returnImage, force }) => {
       try {
         const region = [x, y, width, height].filter((v) => v !== undefined).length;
         if (region !== 0 && region !== 4) throw new Error("region needs all of x, y, width and height");
         const fmt = format === "png" ? "png" : "jpeg";
         const outPath = join(tmpdir(), "dsk-shot-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + "." + fmt);
-        const env = { DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1280), DSK_FMT: fmt, DSK_QUALITY: String(quality ?? 80) };
+        const env = { DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1024), DSK_FMT: fmt, DSK_QUALITY: String(quality ?? 55) };
         if (scale) env.DSK_SCALE = String(scale);
         if (region === 4) { env.DSK_X = String(x); env.DSK_Y = String(y); env.DSK_W = String(width); env.DSK_H = String(height); }
         const out = await runPs(config, `
@@ -414,6 +429,13 @@ if ($env:DSK_SCALE) {
     $g2.Dispose(); $bmp.Dispose(); $bmp = $small
   }
 }
+$fpBmp = New-Object System.Drawing.Bitmap(32, 18)
+$fg = [System.Drawing.Graphics]::FromImage($fpBmp)
+$fg.DrawImage($bmp, 0, 0, 32, 18); $fg.Dispose()
+$fpBytes = New-Object byte[] 576
+for ($fy = 0; $fy -lt 18; $fy++) { for ($fx = 0; $fx -lt 32; $fx++) { $c = $fpBmp.GetPixel($fx, $fy); $fpBytes[$fy * 32 + $fx] = [byte](($c.R + $c.G + $c.B) / 3) } }
+$fpBmp.Dispose()
+$fp = [Convert]::ToBase64String($fpBytes)
 if ($env:DSK_FMT -eq 'jpeg') {
   $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
   $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
@@ -422,13 +444,20 @@ if ($env:DSK_FMT -eq 'jpeg') {
 } else {
   $bmp.Save($env:DSK_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
 }
-$info = @{ width = $bmp.Width; height = $bmp.Height; virtualWidth = $vs.Width; virtualHeight = $vs.Height }
+$info = @{ width = $bmp.Width; height = $bmp.Height; virtualWidth = $vs.Width; virtualHeight = $vs.Height; fp = $fp }
 if ($isRegion) { $info['regionX'] = $rx; $info['regionY'] = $ry; $info['regionWidth'] = $rw; $info['regionHeight'] = $rh }
 $bmp.Dispose()
 Write-Output ($info | ConvertTo-Json -Compress)
 `, env);
         const info = parseJson(out, {});
+        const fp = decodeFp(info.fp); delete info.fp;
         const buf = await readFile(outPath);
+        const shotKey = "shot:" + [x, y, width, height, maxWidth ?? 1024, scale ?? "", fmt].join(",");
+        if (!force && !savePath && !frameChanged(shotKey, fp)) {
+          await unlink(outPath).catch(() => {});
+          return text(JSON.stringify({ unchanged: true, ...info, hint: "Screen unchanged since last screenshot of this target; pass force=true to get the image anyway" }));
+        }
+        if (force) frameChanged(shotKey, fp);
         await unlink(outPath).catch(() => {});
         let saved;
         if (savePath) {
@@ -444,6 +473,63 @@ Write-Output ($info | ConvertTo-Json -Compress)
             meta,
           ],
         };
+      } catch (e) { return failure(e); }
+    },
+  );
+
+  registerTool(
+    "wait_screen_change",
+    {
+      title: "Wait for screen change",
+      description: "Wait until the screen changes and then settles (stable for stableMs), or timeout. Use after a click/keypress instead of sleep+screenshot: returns changed/timeout so you only screenshot when something actually happened.",
+      inputSchema: {
+        timeoutMs: z.number().int().min(100).max(60000).optional().describe("Max wait (default 5000)"),
+        stableMs: z.number().int().min(0).max(5000).optional().describe("Screen must stay stable this long after changing (default 300)"),
+      },
+    },
+    async ({ timeoutMs, stableMs }) => {
+      try {
+        const deadline = Date.now() + (timeoutMs ?? 5000);
+        const stable = stableMs ?? 300;
+        const grabFp = async () => {
+          const out = await runPs(config, `
+Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+$vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+$bmp = New-Object System.Drawing.Bitmap($vs.Width, $vs.Height)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($vs.X, $vs.Y, 0, 0, $bmp.Size); $g.Dispose()
+$fpBmp = New-Object System.Drawing.Bitmap(32, 18)
+$fg = [System.Drawing.Graphics]::FromImage($fpBmp)
+$fg.DrawImage($bmp, 0, 0, 32, 18); $fg.Dispose(); $bmp.Dispose()
+$fpBytes = New-Object byte[] 576
+for ($fy = 0; $fy -lt 18; $fy++) { for ($fx = 0; $fx -lt 32; $fx++) { $c = $fpBmp.GetPixel($fx, $fy); $fpBytes[$fy * 32 + $fx] = [byte](($c.R + $c.G + $c.B) / 3) } }
+$fpBmp.Dispose()
+Write-Output ([Convert]::ToBase64String($fpBytes))
+`);
+          return decodeFp(out.trim());
+        };
+        const differs = (a, b) => {
+          if (!a || !b || a.length !== b.length) return true;
+          let d = 0;
+          for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 12) d++;
+          return d / a.length > 0.002;
+        };
+        const base = await grabFp();
+        let changedAt = 0;
+        let last = base;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 120));
+          const cur = await grabFp();
+          if (differs(base, cur)) {
+            if (!changedAt) changedAt = Date.now();
+            if (!differs(last, cur) && Date.now() - changedAt >= stable) {
+              return text(JSON.stringify({ changed: true, waitedMs: Date.now() - (deadline - (timeoutMs ?? 5000)) }));
+            }
+          }
+          last = cur;
+        }
+        return text(JSON.stringify({ changed: Boolean(changedAt), timeout: true, waitedMs: timeoutMs ?? 5000 }));
       } catch (e) { return failure(e); }
     },
   );
@@ -768,13 +854,13 @@ Write-Output 'ok'
     "screenshot_window",
     {
       title: "Screenshot one window",
-      description: "Bring a window to the front and capture its rectangle as an image — cheaper than a full-screen screenshot when you only need one window. Find the window by title substring (see list_windows). Defaults are token-lean (maxWidth 1280, jpeg); scale=0.75 shrinks further and usually stays legible.",
+      description: "Bring a window to the front and capture its rectangle as an image — cheaper than a full-screen screenshot when you only need one window. Find the window by title substring (see list_windows). Defaults are token-lean (maxWidth 1024, jpeg q55); scale=0.75 shrinks further and usually stays legible.",
       inputSchema: {
         title: z.string(),
-        maxWidth: z.number().int().min(16).max(7680).optional().describe("Downscale if wider than this (default 1280)"),
+        maxWidth: z.number().int().min(16).max(7680).optional().describe("Downscale if wider than this (default 1024)"),
         scale: z.number().min(0.05).max(1).optional().describe("Shrink by this factor after capture, e.g. 0.5 halves both dimensions"),
         format: z.enum(["png", "jpeg"]).optional().describe("Image format (default jpeg; png only when pixel-exact)"),
-        quality: z.number().int().min(1).max(100).optional().describe("JPEG quality (default 80)"),
+        quality: z.number().int().min(1).max(100).optional().describe("JPEG quality (default 55)"),
       },
     },
     async ({ title, maxWidth, scale, format, quality }) => {
@@ -827,7 +913,7 @@ if ($env:DSK_FMT -eq 'jpeg') {
 $info = @{ title = $p.MainWindowTitle; handle = $h; x = $x; y = $y; width = $w; height = $hh; imageWidth = $bmp.Width; imageHeight = $bmp.Height }
 $bmp.Dispose()
 Write-Output ($info | ConvertTo-Json -Compress)
-`, { ...csEnv(), DSK_TITLE: title, DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1280), DSK_FMT: fmt, DSK_QUALITY: String(quality ?? 80), ...(scale ? { DSK_SCALE: String(scale) } : {}) });
+`, { ...csEnv(), DSK_TITLE: title, DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1024), DSK_FMT: fmt, DSK_QUALITY: String(quality ?? 55), ...(scale ? { DSK_SCALE: String(scale) } : {}) });
         const info = parseJson(out, {});
         const buf = await readFile(outPath);
         await unlink(outPath).catch(() => {});
