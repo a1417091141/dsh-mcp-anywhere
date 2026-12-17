@@ -24,6 +24,8 @@ if not defined NODE (
 )
 if not defined NODE (
   echo [ERROR] Node.js not found. Install Node.js or DSH first.
+  set /p OPEN_DL=Open Node.js download page? [Y/N]
+  if /i "!OPEN_DL!"=="Y" start https://nodejs.org/zh-cn/download
   pause
   exit /b 1
 )
