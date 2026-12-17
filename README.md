@@ -18,7 +18,7 @@
 - [独立运行（不用 DSH）](#独立运行不用-dsh)
 - [管理面板](#管理面板)
 - [高危操作策略](#高危操作策略)
-- [工具清单（62 个）](#工具清单62-个)
+- [工具清单（64 个）](#工具清单62-个)
 - [安全警告（重要）](#安全警告重要)
 - [常见问题](#常见问题)
 
@@ -171,10 +171,10 @@
 
 - **文件与系统（19）**：sys_info、list_dir、read_text、write_text、read_file_base64、write_file_base64（二进制分片读写，支持偏移续传与整文件 SHA256 校验）、download_url（让电脑直接下载网址到本地，流式写入并校验 SHA256）、stat_path、search_text、find_files、file_hash、zip_compress、zip_extract、move_path、copy_path、delete_path、shell（支持 background 后台运行）、job_status、job_kill（后台任务状态与结束）
 - **DSH 联动（2）**：dsh_run（把任务派给本机 DSH 并拿回结果）、dsh_sessions（列出 DSH 会话）
-- **桌面控制（23）**：screen_info、screenshot（截图，支持区域、scale 缩放与 JPEG 输出）、screenshot_window、wait_screen_change（等画面变化并稳定）（截单个窗口）、find_on_screen（OCR 找字，返回行/词坐标）、find_color（找色）、find_image（找图）、ui_tree（界面结构树）、mouse_move、mouse_click、mouse_drag、mouse_scroll、type_text、key_press、list_windows、focus_window、window_control、open_app、list_processes、kill_process、clipboard_get、clipboard_set、notify、wait
+- **桌面控制（24）**：screen_info、screenshot（截图，支持区域、scale 缩放与 JPEG 输出）、screenshot_window、wait_screen_change（等画面变化并稳定）（截单个窗口）、find_on_screen（OCR 找字，返回行/词坐标）、find_color（找色）、find_image（找图）、ui_tree（界面结构树）、mouse_move、mouse_click、mouse_drag、mouse_scroll、type_text、key_press、list_windows、focus_window、window_control、open_app、list_processes、kill_process、clipboard_get、clipboard_set、notify、wait
 - **浏览器控制（18）**：browser_launch、browser_pages、browser_navigate（打开网址、前进、后退、刷新）、browser_read（读正文与可交互元素，带引用编号，支持 iframe）、browser_click、browser_fill（按引用编号、CSS 选择器或可见文字操作）、browser_keys、browser_eval、browser_screenshot（可整页）、browser_wait、browser_upload、browser_downloads、browser_pdf（导出 PDF）、browser_network（网络请求记录）、browser_cookies、browser_hover、browser_drag、browser_emulate（设备模拟）
 
-外加一个按需展开模式的展开入口 gateway_tools（不算在 62 个里）。
+外加一个按需展开模式的展开入口 gateway_tools（不算在 64 个里）。
 
 ### 浏览器控制说明
 
@@ -190,7 +190,16 @@
 
 ## 独立运行（不用 DSH）
 
-网关本体（`server.js`）不依赖 DSH 也能单独跑：自己装好 Node.js、用环境变量配置、直接 `node server.js` 启动即可，文件 / 命令 / 桌面 / 浏览器工具照常可用；没有管理面板，`dsh_run`、`dsh_sessions` 这两个 DSH 联动工具不可用。完整步骤（装 Node、拿代码、写启动脚本、开机自启、防火墙与安全注意事项）见 [独立运行说明](docs/standalone.md)。
+下载 Release 的 tgz 解压后，双击根目录的 `start-gateway.bat` 即可启动网关，不需要打开 DSH：
+
+- 自动查找 Node（系统 Node 或 DSH 自带 node.exe）；都没有时会提示并可打开 Node.js 下载页
+- 启动时打印本机与局域网连接地址、令牌文件位置，并检查 GitHub 是否有新版
+- 配置在 bat 顶部 CONFIG 区直接改：端口、监听地址、超时、回传上限、高危策略等，保存即生效
+- 端口被占用（网关已在运行）会明确报错，不会重复启动
+- 网关崩溃后自动重启；关闭控制台窗口即停止，再双击重新启动
+- 开机自启：`start-gateway.bat autostart-on` 注册，`autostart-off` 取消
+
+首次启动会自动生成令牌（`%USERPROFILE%\.dsh\dsh-mcp-anywhere\token.txt`），把连接地址和令牌填到任意 MCP 客户端即可使用。独立运行时没有 DSH 面板，设置靠 bat 配置区和环境变量。
 
 ## 可选配置（环境变量）
 
