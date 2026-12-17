@@ -18,7 +18,8 @@
     "locale/*.json",
     "docs",
     "icon.svg",
-    "!docs/RELEASING.md"
+    "!docs/RELEASING.md",
+    "start-gateway.bat"
   ],
   "dsh": {
     "bundle": {
