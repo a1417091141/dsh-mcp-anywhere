@@ -60,6 +60,7 @@ echo MCP URL (local): http://127.0.0.1:%DSH_MCP_PORT%/mcp
 for /f "tokens=2 delims=:" %%A in ('ipconfig ^| findstr /c:"IPv4"') do echo MCP URL (LAN):   http://%%A:%DSH_MCP_PORT%/mcp
 echo Token file: %USERPROFILE%\.dsh\dsh-mcp-anywhere\token.txt
 echo Close this window to stop. Gateway auto-restarts on crash.
+echo GitHub: https://github.com/a1417091141/dsh-mcp-anywhere  ^(star us if it helps!^)
 echo.
 
 :loop
