@@ -35,7 +35,7 @@
 
 选「弹窗确认」时，高危调用会先停住，面板弹出批准框显示工具名与具体内容，点允许才执行，90 秒超时自动拒绝。
 
-**English** — Turn a Windows PC into a network MCP server for DeepSeek Harness (DSH): files, shell, full desktop control, real browser automation and DSH task delegation behind a bearer token — 62 tools, managed from a built-in panel with connection history, per-tool toggles, a high-risk approval policy, security logs and one-click self-update. Works with any MCP client, not just DSH. Full English documentation: [docs/DETAIL.en.md](docs/DETAIL.en.md). A live, captured tool-usage walkthrough is in [docs/DEMO.md](docs/DEMO.md).
+**English** — Turn a Windows PC into a network MCP server for DeepSeek Harness (DSH): files, shell, full desktop control, real browser automation and DSH task delegation behind a bearer token — 63 tools, managed from a built-in panel with connection history, per-tool toggles, a high-risk approval policy, security logs and one-click self-update. Works with any MCP client, not just DSH. Full English documentation: [docs/DETAIL.en.md](docs/DETAIL.en.md). A live, captured tool-usage walkthrough is in [docs/DEMO.md](docs/DEMO.md).
 
 ## 功能总览
 

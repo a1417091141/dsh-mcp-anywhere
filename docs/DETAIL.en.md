@@ -1,6 +1,6 @@
 # Gateway control
 
-Starts, stops and re-keys the public MCP gateway that exposes this machine. External MCP clients can then work with this Windows PC over the network — files, shell commands, tasks delegated to DSH, and full desktop control (screen, mouse, keyboard, windows, clipboard, UI tree) — 62 tools in total. DSH's own sessions get the same tools automatically.
+Starts, stops and re-keys the public MCP gateway that exposes this machine. External MCP clients can then work with this Windows PC over the network — files, shell commands, tasks delegated to DSH, and full desktop control (screen, mouse, keyboard, windows, clipboard, UI tree) — 63 tools in total. DSH's own sessions get the same tools automatically.
 
 Repository: https://github.com/a1417091141/dsh-mcp-anywhere
 
@@ -30,7 +30,7 @@ The plugin's intro and panel on the DSH Plugins page, where the gateway is start
 - **Bearer token** — paste a replacement and press **Save token**, or press **Generate new token** for a random 43-character one. Saving applies immediately, no gateway restart needed, and DSH's own bridge configuration is re-synced automatically. An empty token is refused.
 - **Copy connection config** — address plus token as a ready-to-paste MCP client configuration.
 - **Connections** — live sessions, grouped by IP (one row per IP, however many sessions it holds), with request counts, connect/last-seen times, the last tool called, and the client name. **Operation log** shows the IP's 10 most recent calls with parameter and result summaries (dangerous calls are marked red). **Kick** disconnects every session of that IP — it is not an IP ban; the client can reconnect. **Clear records** wipes call statistics only, never live sessions.
-- **Tool toggles** — each of the 62 tools can be enabled or disabled, effective immediately for all sessions; disabled tools disappear from clients' tool lists. High-risk tools (`shell`, `delete_path`, `kill_process`, `write_text`, `move_path`, `dsh_run`, `browser_eval`, `write_file_base64`, `download_url`) are shown in red.
+- **Tool toggles** — each of the 63 tools can be enabled or disabled, effective immediately for all sessions; disabled tools disappear from clients' tool lists. High-risk tools (`shell`, `delete_path`, `kill_process`, `write_text`, `move_path`, `dsh_run`, `browser_eval`, `write_file_base64`, `download_url`) are shown in red.
 - **High-risk policy** — those tools can also be gated as a group: allow all (default), prompt (each call pops up a dialog in DSH showing exactly what it wants to do; it runs only after the owner clicks Allow, and auto-denies after 90 seconds), or deny outright. Set in the panel; applies to the running gateway immediately.
 - **Connection history** — per-client aggregates: first/last seen, total requests, all IPs used.
 - **Security log** — failed-authentication attempts (time and source IP), the latest 30 plus a total count.
