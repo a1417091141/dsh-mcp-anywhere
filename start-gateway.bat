@@ -32,13 +32,16 @@ if not defined NODE (
 
 rem 可选参数：autostart-on 开启开机自启 / autostart-off 取消
 if /i "%~1"=="autostart-on" (
-  schtasks /Create /F /TN DshMcpAnywhereBoot /TR "cmd /c \"%~f0\"" /SC ONLOGON /RL LIMITED
-  echo 已开启开机自启。
+  > "%~dp0boot-hidden.vbs" echo Set sh = CreateObject("WScript.Shell"^)
+  >> "%~dp0boot-hidden.vbs" echo sh.Run "cmd /c ""%~f0""", 0, False
+  powershell -NoProfile -Command "Register-ScheduledTask -TaskName 'DshMcpAnywhereBatBoot' -Action (New-ScheduledTaskAction -Execute 'wscript.exe' -Argument '\"%~dp0boot-hidden.vbs\"') -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME) -Force | Out-Null"
+  echo 已开启开机自启（隐藏运行）。
   pause
   exit /b 0
 )
 if /i "%~1"=="autostart-off" (
-  schtasks /Delete /F /TN DshMcpAnywhereBoot
+  powershell -NoProfile -Command "Unregister-ScheduledTask -TaskName 'DshMcpAnywhereBatBoot' -Confirm:$false -ErrorAction SilentlyContinue"
+  del /q "%~dp0boot-hidden.vbs" 2>nul
   echo 已取消开机自启。
   pause
   exit /b 0

@@ -4,7 +4,7 @@
 [![dsh.so risk](https://cdn.dsh.so/badge/dsh-mcp-anywhere-a1417091141.svg)](https://www.dsh.so/artifact/dsh-mcp-anywhere-a1417091141/?ref=badge)
 [![dsh.so install · dsh 0.2.3-alpha.4](https://cdn.dsh.so/badge/install/dsh-mcp-anywhere-a1417091141@0.2.3-alpha.4.svg)](https://www.dsh.so/artifact/dsh-mcp-anywhere-a1417091141/?ref=badge-install)
 
-给 DeepSeek Harness（DSH）用的插件 + MCP 网关服务。装好后，外部 MCP 客户端可以通过网络连接这台 Windows 电脑：读写文件、执行命令、派活给 DSH，另外还有完整的桌面控制和真实浏览器自动化（读页面、点元素、填表单、执行脚本），共 **62 个工具**，支持 IPv4 / IPv6 双栈接入，全部由一块内置面板统一管理。
+给 DeepSeek Harness（DSH）用的插件 + MCP 网关服务。装好后，外部 MCP 客户端可以通过网络连接这台 Windows 电脑：读写文件、执行命令、派活给 DSH，另外还有完整的桌面控制和真实浏览器自动化（读页面、点元素、填表单、执行脚本），共 **63 个工具**，支持 IPv4 / IPv6 双栈接入，全部由一块内置面板统一管理。
 
 仓库地址：https://github.com/a1417091141/dsh-mcp-anywhere
 
@@ -18,7 +18,7 @@
 - [独立运行（不用 DSH）](#独立运行不用-dsh)
 - [管理面板](#管理面板)
 - [高危操作策略](#高危操作策略)
-- [工具清单（64 个）](#工具清单62-个)
+- [工具清单（63 个）](#工具清单63-个)
 - [安全警告（重要）](#安全警告重要)
 - [常见问题](#常见问题)
 
@@ -167,14 +167,14 @@
 - **弹窗确认**：每次调用先停住，DSH 界面弹窗显示工具名与具体内容（命令原文、要写入的文件与内容预览、要结束的进程等），机主点「允许执行」才真正执行；90 秒无人批准自动拒绝
 - **全部禁止**：这类调用直接拒绝
 
-## 工具清单（62 个）
+## 工具清单（63 个）
 
 - **文件与系统（19）**：sys_info、list_dir、read_text、write_text、read_file_base64、write_file_base64（二进制分片读写，支持偏移续传与整文件 SHA256 校验）、download_url（让电脑直接下载网址到本地，流式写入并校验 SHA256）、stat_path、search_text、find_files、file_hash、zip_compress、zip_extract、move_path、copy_path、delete_path、shell（支持 background 后台运行）、job_status、job_kill（后台任务状态与结束）
 - **DSH 联动（2）**：dsh_run（把任务派给本机 DSH 并拿回结果）、dsh_sessions（列出 DSH 会话）
 - **桌面控制（24）**：screen_info、screenshot（截图，支持区域、scale 缩放与 JPEG 输出）、screenshot_window、wait_screen_change（等画面变化并稳定）（截单个窗口）、find_on_screen（OCR 找字，返回行/词坐标）、find_color（找色）、find_image（找图）、ui_tree（界面结构树）、mouse_move、mouse_click、mouse_drag、mouse_scroll、type_text、key_press、list_windows、focus_window、window_control、open_app、list_processes、kill_process、clipboard_get、clipboard_set、notify、wait
 - **浏览器控制（18）**：browser_launch、browser_pages、browser_navigate（打开网址、前进、后退、刷新）、browser_read（读正文与可交互元素，带引用编号，支持 iframe）、browser_click、browser_fill（按引用编号、CSS 选择器或可见文字操作）、browser_keys、browser_eval、browser_screenshot（可整页）、browser_wait、browser_upload、browser_downloads、browser_pdf（导出 PDF）、browser_network（网络请求记录）、browser_cookies、browser_hover、browser_drag、browser_emulate（设备模拟）
 
-外加一个按需展开模式的展开入口 gateway_tools（不算在 64 个里）。
+外加一个按需展开模式的展开入口 gateway_tools（不算在 63 个里）。
 
 ### 浏览器控制说明
 
