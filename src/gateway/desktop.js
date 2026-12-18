@@ -384,7 +384,7 @@ $screens = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { @{ dev
         savePath: z.string().optional().describe("Also save the image to this file on the PC (for clients that cannot display images; read it back with read_file_base64)"),
         returnImage: z.boolean().optional().describe("Set false with savePath to skip the inline image and return only the metadata (default true)"),
         force: z.boolean().optional().describe("Bypass frame-diff skip: always return the image even if the screen looks unchanged since the last screenshot of the same target"),
-        grid: z.boolean().optional().describe("Overlay a coordinate grid labeled in virtual-screen pixels (every 100 px) so click targets can be read off the image directly; use when about to click"),
+        grid: z.boolean().optional().describe("Overlay a coordinate grid labeled in virtual-screen pixels (every 100 px, faint lines every 50 px) so click targets can be read off the image directly; use when about to click"),
       },
     },
     async ({ x, y, width, height, maxWidth, scale, format, quality, savePath, returnImage, force, grid }) => {
@@ -439,23 +439,26 @@ if ($env:DSK_GRID) {
   $font = New-Object System.Drawing.Font("Consolas", 11)
   $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 255, 0, 80))
   $bg = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(170, 0, 0, 0))
-  for ($vx = [Math]::Ceiling($x / 100) * 100; $vx -lt $x + $w; $vx += 100) {
+  $pen50 = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(70, 255, 0, 80), 1)
+  for ($vx = [Math]::Ceiling($x / 50) * 50; $vx -lt $x + $w; $vx += 50) {
     $ix = [int](($vx - $x) * $sx)
+    if ($vx % 100 -ne 0) { $g3.DrawLine($pen50, $ix, 0, $ix, $bmp.Height); continue }
     $g3.DrawLine($pen, $ix, 0, $ix, $bmp.Height)
     $label = [string]$vx
     $sz = $g3.MeasureString($label, $font)
     $g3.FillRectangle($bg, $ix + 1, 1, $sz.Width, $sz.Height)
     $g3.DrawString($label, $font, $brush, $ix + 1, 1)
   }
-  for ($vy = [Math]::Ceiling($y / 100) * 100; $vy -lt $y + $h; $vy += 100) {
+  for ($vy = [Math]::Ceiling($y / 50) * 50; $vy -lt $y + $h; $vy += 50) {
     $iy = [int](($vy - $y) * $sy)
+    if ($vy % 100 -ne 0) { $g3.DrawLine($pen50, 0, $iy, $bmp.Width, $iy); continue }
     $g3.DrawLine($pen, 0, $iy, $bmp.Width, $iy)
     $label = [string]$vy
     $sz = $g3.MeasureString($label, $font)
     $g3.FillRectangle($bg, 1, $iy + 1, $sz.Width, $sz.Height)
     $g3.DrawString($label, $font, $brush, 1, $iy + 1)
   }
-  $g3.Dispose(); $pen.Dispose(); $font.Dispose(); $brush.Dispose(); $bg.Dispose()
+  $g3.Dispose(); $pen.Dispose(); $pen50.Dispose(); $font.Dispose(); $brush.Dispose(); $bg.Dispose()
 }
 $fpBmp = New-Object System.Drawing.Bitmap(32, 18)
 $fg = [System.Drawing.Graphics]::FromImage($fpBmp)
