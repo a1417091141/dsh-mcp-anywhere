@@ -384,9 +384,10 @@ $screens = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { @{ dev
         savePath: z.string().optional().describe("Also save the image to this file on the PC (for clients that cannot display images; read it back with read_file_base64)"),
         returnImage: z.boolean().optional().describe("Set false with savePath to skip the inline image and return only the metadata (default true)"),
         force: z.boolean().optional().describe("Bypass frame-diff skip: always return the image even if the screen looks unchanged since the last screenshot of the same target"),
+        grid: z.boolean().optional().describe("Overlay a coordinate grid labeled in virtual-screen pixels (every 100 px) so click targets can be read off the image directly; use when about to click"),
       },
     },
-    async ({ x, y, width, height, maxWidth, scale, format, quality, savePath, returnImage, force }) => {
+    async ({ x, y, width, height, maxWidth, scale, format, quality, savePath, returnImage, force, grid }) => {
       try {
         const region = [x, y, width, height].filter((v) => v !== undefined).length;
         if (region !== 0 && region !== 4) throw new Error("region needs all of x, y, width and height");
@@ -394,6 +395,7 @@ $screens = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { @{ dev
         const outPath = join(tmpdir(), "dsk-shot-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + "." + fmt);
         const env = { DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1024), DSK_FMT: fmt, DSK_QUALITY: String(quality ?? 55) };
         if (scale) env.DSK_SCALE = String(scale);
+        if (grid) env.DSK_GRID = "1";
         if (region === 4) { env.DSK_X = String(x); env.DSK_Y = String(y); env.DSK_W = String(width); env.DSK_H = String(height); }
         const out = await runPs(config, `
 $ErrorActionPreference = 'Stop'
@@ -429,6 +431,32 @@ if ($env:DSK_SCALE) {
     $g2.Dispose(); $bmp.Dispose(); $bmp = $small
   }
 }
+
+if ($env:DSK_GRID) {
+  $sx = $bmp.Width / $w; $sy = $bmp.Height / $h
+  $g3 = [System.Drawing.Graphics]::FromImage($bmp)
+  $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(160, 255, 0, 80), 1)
+  $font = New-Object System.Drawing.Font("Consolas", 11)
+  $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 255, 0, 80))
+  $bg = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(170, 0, 0, 0))
+  for ($vx = [Math]::Ceiling($x / 100) * 100; $vx -lt $x + $w; $vx += 100) {
+    $ix = [int](($vx - $x) * $sx)
+    $g3.DrawLine($pen, $ix, 0, $ix, $bmp.Height)
+    $label = [string]$vx
+    $sz = $g3.MeasureString($label, $font)
+    $g3.FillRectangle($bg, $ix + 1, 1, $sz.Width, $sz.Height)
+    $g3.DrawString($label, $font, $brush, $ix + 1, 1)
+  }
+  for ($vy = [Math]::Ceiling($y / 100) * 100; $vy -lt $y + $h; $vy += 100) {
+    $iy = [int](($vy - $y) * $sy)
+    $g3.DrawLine($pen, 0, $iy, $bmp.Width, $iy)
+    $label = [string]$vy
+    $sz = $g3.MeasureString($label, $font)
+    $g3.FillRectangle($bg, 1, $iy + 1, $sz.Width, $sz.Height)
+    $g3.DrawString($label, $font, $brush, 1, $iy + 1)
+  }
+  $g3.Dispose(); $pen.Dispose(); $font.Dispose(); $brush.Dispose(); $bg.Dispose()
+}
 $fpBmp = New-Object System.Drawing.Bitmap(32, 18)
 $fg = [System.Drawing.Graphics]::FromImage($fpBmp)
 $fg.DrawImage($bmp, 0, 0, 32, 18); $fg.Dispose()
@@ -452,7 +480,7 @@ Write-Output ($info | ConvertTo-Json -Compress)
         const info = parseJson(out, {});
         const fp = decodeFp(info.fp); delete info.fp;
         const buf = await readFile(outPath);
-        const shotKey = "shot:" + [x, y, width, height, maxWidth ?? 1024, scale ?? "", fmt].join(",");
+        const shotKey = "shot:" + [x, y, width, height, maxWidth ?? 1024, scale ?? "", fmt, grid ? "grid" : ""].join(",");
         if (!force && !savePath && !frameChanged(shotKey, fp)) {
           await unlink(outPath).catch(() => {});
           return text(JSON.stringify({ unchanged: true, ...info, hint: "Screen unchanged since last screenshot of this target; pass force=true to get the image anyway" }));
