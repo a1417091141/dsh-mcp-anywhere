@@ -4,7 +4,7 @@
 // The script is launched through WMI (Win32_Process.Create) so it lives
 // outside the host's process tree — a plain child would be killed together
 // with the host when the swap stops DSH.
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, statSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -172,11 +172,33 @@ export async function applyUpdate() {
   writeFileSync(shim, "@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n\"" + process.execPath + "\" \"" + script + "\"\r\n");
   // Start the shim hidden (a visible console window would linger on the
   // desktop after the update, as the first live run showed).
+  const logFile = join(dir, "update-log.txt");
+  const logSize = () => { try { return statSync(logFile).size; } catch { return 0; } };
+  const before = logSize();
+  const started = async () => {
+    for (let i = 0; i < 20; i += 1) {
+      await new Promise((r) => setTimeout(r, 500));
+      if (logSize() > before) return true;
+    }
+    return false;
+  };
+  const note = (m) => { try { appendFileSync(logFile, new Date().toISOString() + " " + m + "\n"); } catch {} };
   const commandLine = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command " + "\"Start-Process -FilePath '" + shim + "' -WindowStyle Hidden\"";
   const ps = "Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '" + commandLine.replace(/'/g, "''") + "' } | Out-Null";
   const launcher = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { detached: true, stdio: "ignore" });
   launcher.unref();
-  return { updating: true, to: info.latest };
+  if (await started()) return { updating: true, to: info.latest };
+  note("WMI launch produced no updater log in 10s, falling back to direct detached spawn");
+  const direct = spawn(process.execPath, [script], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+  });
+  direct.unref();
+  if (await started()) return { updating: true, to: info.latest, fallback: true };
+  note("FAILED updater did not start (WMI and direct spawn both silent)");
+  throw new Error("更新器启动失败，请查看 update-log.txt");
 }
 
 export { pluginRoot, updaterSource };
