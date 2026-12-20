@@ -349,7 +349,8 @@ export function registerDesktopTools(registerTool, config, { text, failure }) {
     "screen_info",
     {
       title: "Screen info",
-      description: "Virtual screen bounds, per-monitor layout and current cursor position.",
+      annotations: { title: "Screen info", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: "Virtual screen bounds, per-monitor layout and current cursor position. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {},
     },
     async () => {
@@ -370,8 +371,9 @@ $screens = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { @{ dev
     "screenshot",
     {
       title: "Take a screenshot",
+      annotations: { title: "Take a screenshot", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
       description:
-        "Capture the screen (or one region) and return it as an image. Token-lean by default (maxWidth 1024, jpeg q55): prefer a region (x/y/width/height) or screenshot_window when you know the target area, and scale=0.5 for layout-only checks; raise maxWidth or use format png only when you must read tiny text. Coordinates are virtual-screen pixels; omit them for the full screen. Full-screen results report virtualWidth/virtualHeight and the image width/height — map image points to click coordinates by multiplying by virtualWidth/width. Region results also report regionX/regionY/regionWidth/regionHeight (the requested rectangle) alongside the image width/height — map with regionX + imageX * (regionWidth/width), regionY + imageY * (regionHeight/height).",
+        "Capture the screen (or one region) and return it as an image. Token-lean by default (maxWidth 1024, jpeg q55): prefer a region (x/y/width/height) or screenshot_window when you know the target area, and scale=0.5 for layout-only checks; raise maxWidth or use format png only when you must read tiny text. Coordinates are virtual-screen pixels; omit them for the full screen. Full-screen results report virtualWidth/virtualHeight and the image width/height — map image points to click coordinates by multiplying by virtualWidth/width. Region results also report regionX/regionY/regionWidth/regionHeight (the requested rectangle) alongside the image width/height — map with regionX + imageX * (regionWidth/width), regionY + imageY * (regionHeight/height). savePath overwrites that file if it exists. Destructive side effect: writes a temporary image file in the system temp folder and deletes it after use. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         x: z.number().int().optional(),
         y: z.number().int().optional(),
@@ -512,7 +514,8 @@ Write-Output ($info | ConvertTo-Json -Compress)
     "wait_screen_change",
     {
       title: "Wait for screen change",
-      description: "Wait until the screen changes and then settles (stable for stableMs), or timeout. Use after a click/keypress instead of sleep+screenshot: returns changed/timeout so you only screenshot when something actually happened.",
+      annotations: { title: "Wait for screen change", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: "Wait until the screen changes and then settles (stable for stableMs), or timeout. Use after a click/keypress instead of sleep+screenshot: returns changed/timeout so you only screenshot when something actually happened. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         timeoutMs: z.number().int().min(100).max(60000).optional().describe("Max wait (default 5000)"),
         stableMs: z.number().int().min(0).max(5000).optional().describe("Screen must stay stable this long after changing (default 300)"),
@@ -569,7 +572,8 @@ Write-Output ([Convert]::ToBase64String($fpBytes))
     "mouse_move",
     {
       title: "Move the mouse",
-      description: "Move the cursor to virtual-screen coordinates. smooth=true glides the cursor over ~180ms instead of teleporting.",
+      annotations: { title: "Move the mouse", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: "Move the cursor to virtual-screen coordinates. smooth=true glides the cursor over ~180ms instead of teleporting. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: { x: z.number().int(), y: z.number().int(), smooth: z.boolean().optional() },
     },
     async ({ x, y, smooth }) => {
@@ -589,7 +593,8 @@ Write-Output ([Desk]::Cursor())
     "mouse_click",
     {
       title: "Click the mouse",
-      description: "Click at the given coordinates, or at the current cursor position when omitted. action=down/up presses or releases only (for drags).",
+      annotations: { title: "Click the mouse", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      description: "Click at the given coordinates, or at the current cursor position when omitted. action=down/up presses or releases only (for drags). Destructive: the input goes to whatever app is focused or under the cursor and can trigger any action there (send, delete, confirm). Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         x: z.number().int().optional(),
         y: z.number().int().optional(),
@@ -623,7 +628,8 @@ Write-Output 'ok'
     "mouse_drag",
     {
       title: "Drag the mouse",
-      description: "Press the left button at the start point, move to the end point and release.",
+      annotations: { title: "Drag the mouse", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      description: "Press the left button at the start point, move to the end point and release. Destructive: the input goes to whatever app is focused or under the cursor and can trigger any action there (send, delete, confirm). Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         fromX: z.number().int(), fromY: z.number().int(),
         toX: z.number().int(), toY: z.number().int(),
@@ -653,7 +659,8 @@ Write-Output 'ok'
     "mouse_scroll",
     {
       title: "Scroll the mouse wheel",
-      description: "Scroll at the given coordinates (or current position). delta is in wheel units: 120 = one notch up, -120 = one notch down.",
+      annotations: { title: "Scroll the mouse wheel", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      description: "Scroll at the given coordinates (or current position). delta is in wheel units: 120 = one notch up, -120 = one notch down. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         delta: z.number().int().optional().describe("Wheel units: 120 = one notch up, -120 = one notch down"),
         notches: z.number().int().min(-100).max(100).optional().describe("Alternative to delta: whole notches, positive = up, negative = down (3 = three notches up)"),
@@ -683,7 +690,8 @@ Write-Output 'ok'
     "type_text",
     {
       title: "Type text",
-      description: "Type text into the focused window using Unicode key events; works for any language. Newlines in the text are sent as line feeds.",
+      annotations: { title: "Type text", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      description: "Type text into the focused window using Unicode key events; works for any language. Newlines in the text are sent as line feeds. Destructive: the input goes to whatever app is focused or under the cursor and can trigger any action there (send, delete, confirm). Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: { text: z.string() },
     },
     async ({ text: value }) => {
@@ -702,7 +710,8 @@ Write-Output 'ok'
     "key_press",
     {
       title: "Press keys",
-      description: "Press a key or a combination, e.g. \"enter\", \"ctrl+c\", \"ctrl+shift+esc\", \"alt+tab\", \"win+r\", \"f5\". Letters, digits and f1-f12 work as single keys.",
+      annotations: { title: "Press keys", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      description: "Press a key or a combination, e.g. \"enter\", \"ctrl+c\", \"ctrl+shift+esc\", \"alt+tab\", \"win+r\", \"f5\". Letters, digits and f1-f12 work as single keys. Destructive: the input goes to whatever app is focused or under the cursor and can trigger any action there (send, delete, confirm). Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: { keys: z.string() },
     },
     async ({ keys }) => {
@@ -717,7 +726,8 @@ Write-Output 'ok'
     "list_windows",
     {
       title: "List windows",
-      description: "List visible top-level windows with their process id, process name, title and handle.",
+      annotations: { title: "List windows", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: "List visible top-level windows with their process id, process name, title and handle. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {},
     },
     async () => {
@@ -736,7 +746,8 @@ Write-Output ($wins | ConvertTo-Json -Compress)
     "focus_window",
     {
       title: "Focus a window",
-      description: "Bring a window to the foreground. Find it by title substring, pid or handle (see list_windows).",
+      annotations: { title: "Focus a window", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: "Bring a window to the foreground. Find it by title substring, pid or handle (see list_windows). Changes which window has focus. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         title: z.string().optional(),
         pid: z.number().int().optional(),
@@ -771,7 +782,8 @@ Write-Output $h
     "open_app",
     {
       title: "Open an app, file or URL",
-      description: "Start a program, open a file with its default app, or open a URL in the default browser. args is one argument string, e.g. a file path.",
+      annotations: { title: "Open an app, file or URL", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      description: "Start a program, open a file with its default app, or open a URL in the default browser. args is one argument string, e.g. a file path. Destructive: can start any program with any arguments. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         target: z.string(),
         args: z.string().optional(),
@@ -795,7 +807,8 @@ Write-Output (@{ pid = $p.Id } | ConvertTo-Json -Compress)
     "list_processes",
     {
       title: "List processes",
-      description: "List running processes sorted by CPU time, with memory use and window title when present.",
+      annotations: { title: "List processes", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: "List running processes sorted by CPU time, with memory use and window title when present. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         filter: z.string().optional().describe("Name substring filter"),
         limit: z.number().int().min(1).max(500).optional().describe("Default 40"),
@@ -821,7 +834,8 @@ Write-Output ($rows | ConvertTo-Json -Compress)
     "kill_process",
     {
       title: "Kill a process",
-      description: "Force-stop a process by pid or by exact process name. Unsaved work in that app is lost.",
+      annotations: { title: "Kill a process", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: "Force-stop a process by pid or by exact process name. Unsaved work in that app is lost. Destructive. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         pid: z.number().int().optional(),
         name: z.string().optional(),
@@ -847,7 +861,8 @@ Write-Output 'ok'
     "clipboard_get",
     {
       title: "Read the clipboard",
-      description: "Return the current clipboard text, if any.",
+      annotations: { title: "Read the clipboard", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: "Return the current clipboard text, if any. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {},
     },
     async () => {
@@ -866,7 +881,8 @@ Write-Output $t
     "clipboard_set",
     {
       title: "Write the clipboard",
-      description: "Replace the clipboard contents with the given text.",
+      annotations: { title: "Write the clipboard", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: "Replace the clipboard contents with the given text. Destructive: the previous clipboard contents are lost. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: { text: z.string() },
     },
     async ({ text: value }) => {
@@ -885,7 +901,8 @@ Write-Output 'ok'
     "screenshot_window",
     {
       title: "Screenshot one window",
-      description: "Bring a window to the front and capture its rectangle as an image — cheaper than a full-screen screenshot when you only need one window. Find the window by title substring (see list_windows). Defaults are token-lean (maxWidth 1024, jpeg q55); scale=0.75 shrinks further and usually stays legible.",
+      annotations: { title: "Screenshot one window", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: "Bring a window to the front and capture its rectangle as an image — cheaper than a full-screen screenshot when you only need one window. Find the window by title substring (see list_windows). Defaults are token-lean (maxWidth 1024, jpeg q55); scale=0.75 shrinks further and usually stays legible. Changes which window has focus. Destructive side effect: writes a temporary image file in the system temp folder and deletes it after use. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         title: z.string(),
         maxWidth: z.number().int().min(16).max(7680).optional().describe("Downscale if wider than this (default 1024)"),
@@ -962,7 +979,8 @@ Write-Output ($info | ConvertTo-Json -Compress)
     "find_on_screen",
     {
       title: "Find text on screen (OCR)",
-      description: "OCR the whole screen with the built-in Windows OCR engine (the capture is upscaled first, which reads small text far better) and return matches for the given text: whole lines plus individual words, each with center coordinates. Coordinates are virtual-screen pixels, ready for mouse_click.",
+      annotations: { title: "Find text on screen (OCR)", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: "OCR the whole screen with the built-in Windows OCR engine (the capture is upscaled first, which reads small text far better) and return matches for the given text: whole lines plus individual words, each with center coordinates. Coordinates are virtual-screen pixels, ready for mouse_click. Destructive side effect: writes a temporary image file in the system temp folder and deletes it after use. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: { text: z.string() },
     },
     async ({ text: needle }) => {
@@ -1034,7 +1052,8 @@ Write-Output (@{ found = $matches.Count; matches = $matches } | ConvertTo-Json -
     "find_color",
     {
       title: "Find a color on screen",
-      description: "Capture the screen and find pixels of a given color (#RRGGBB) with a per-channel tolerance. Returns the first match points and the total number of matching pixels.",
+      annotations: { title: "Find a color on screen", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: "Capture the screen and find pixels of a given color (#RRGGBB) with a per-channel tolerance. Returns the first match points and the total number of matching pixels. Destructive side effect: writes a temporary image file in the system temp folder and deletes it after use. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         color: z.string().describe("#RRGGBB"),
         tolerance: z.number().int().min(0).max(255).optional().describe("Per-channel tolerance, default 12"),
@@ -1074,7 +1093,8 @@ Write-Output (@{ matches = $hits; totalMatches = [long]$parts[1] } | ConvertTo-J
     "find_image",
     {
       title: "Find an image on screen",
-      description: "Template matching: locate a small reference image (a PNG/JPG file on this PC, e.g. a cropped button icon) on the screen. Returns match centers with similarity scores (1 = identical).",
+      annotations: { title: "Find an image on screen", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: "Template matching: locate a small reference image (a PNG/JPG file on this PC, e.g. a cropped button icon) on the screen. Returns match centers with similarity scores (1 = identical). Destructive side effect: writes a temporary image file in the system temp folder and deletes it after use. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         image: z.string().describe("Absolute path of the reference image on this PC"),
         threshold: z.number().min(0.5).max(1).optional().describe("Minimum similarity, default 0.92"),
@@ -1113,7 +1133,8 @@ Write-Output (@{ matches = $hits; template = @{ width = $tw; height = $th } } | 
     "window_control",
     {
       title: "Control a window",
-      description: "Minimize, maximize, restore, close or move/resize a window. Find it by title substring, pid or handle (see list_windows). For move, omitted geometry keeps the current value.",
+      annotations: { title: "Control a window", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+      description: "Minimize, maximize, restore, close or move/resize a window. Find it by title substring, pid or handle (see list_windows). For move, omitted geometry keeps the current value. Destructive: close can discard unsaved work in that window. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         title: z.string().optional(),
         pid: z.number().int().optional(),
@@ -1188,7 +1209,8 @@ Write-Output ($res | ConvertTo-Json -Compress)
     "notify",
     {
       title: "Show a notification",
-      description: "Pop a Windows toast notification with the given title and message (falls back to a tray balloon tip).",
+      annotations: { title: "Show a notification", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      description: "Pop a Windows toast notification with the given title and message (falls back to a tray balloon tip). Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: { title: z.string(), message: z.string() },
     },
     async ({ title, message }) => {
@@ -1225,6 +1247,7 @@ Write-Output "ok"
     "wait",
     {
       title: "Wait",
+      annotations: { title: "Wait", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: "Pause for the given number of milliseconds (max 60000) before returning. Handy between UI actions.",
       inputSchema: { ms: z.number().int().min(0).max(60000) },
     },
@@ -1239,7 +1262,8 @@ Write-Output "ok"
     "ui_tree",
     {
       title: "Read the UI tree (Snapshot)",
-      description: "Return the Windows accessibility (UIA) tree of a window as compact text: control type, name, center coordinates (ready for mouse_click), size and state for every element. Much cheaper and more precise than screenshots for finding UI elements. Omit the window selector to use the foreground window.",
+      annotations: { title: "Read the UI tree (Snapshot)", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: "Return the Windows accessibility (UIA) tree of a window as compact text: control type, name, center coordinates (ready for mouse_click), size and state for every element. Much cheaper and more precise than screenshots for finding UI elements. Omit the window selector to use the foreground window. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         title: z.string().optional(),
         pid: z.number().int().optional(),

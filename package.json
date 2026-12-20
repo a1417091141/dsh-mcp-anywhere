@@ -2,6 +2,10 @@
   "name": "dsh-mcp-anywhere",
   "version": "1.6.2",
   "type": "module",
+  "scripts": {
+    "test": "node --test test/annotations.test.js",
+    "check": "node --check server.js && node --check index.js && node --check src/gateway/fsx-server.js && node --check src/gateway/desktop.js && node --check src/gateway/browser.js"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -36,7 +40,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "express": "^4.22.3",
-    "zod": "^3.25.76"
+    "zod": "^4.6.6"
   },
   "license": "MIT",
   "description": "DSH plugin + MCP gateway: let any MCP client remotely control this Windows PC — files, shell, desktop, browser (63 tools)",

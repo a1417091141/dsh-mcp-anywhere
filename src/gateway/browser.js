@@ -903,7 +903,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_launch",
     {
       title: "Launch the controlled browser",
-      description: "Open a page in the user's default Chromium browser. If that browser is already running as the user's everyday browser, the URL opens as a new tab in its existing window (with the user's logins; the result says openedIn=daily-browser and controlled=false, and the other browser tools cannot see that tab). Otherwise launch (or reattach to) the gateway's controlled instance with its own persistent profile in the gateway state dir. Optionally navigate to a URL. Pass context (a name) to work in an isolated browser context in the controlled instance; omit context for the default context.",
+      annotations: { title: "Launch the controlled browser", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      description: "Open a page in the user's default Chromium browser. If that browser is already running as the user's everyday browser, the URL opens as a new tab in its existing window (with the user's logins; the result says openedIn=daily-browser and controlled=false, and the other browser tools cannot see that tab). Otherwise launch (or reattach to) the gateway's controlled instance with its own persistent profile in the gateway state dir. Optionally navigate to a URL. Pass context (a name) to work in an isolated browser context in the controlled instance; omit context for the default context. Starts a browser process.",
       inputSchema: { url: z.string().optional().describe("Optional URL to open after launch"), context: z.string().optional().describe("Isolated context name to create or switch to; omit for the default context") },
     },
     wrap(async ({ url, context }) => {
@@ -988,7 +989,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_pages",
     {
       title: "List / open / switch browser pages",
-      description: "List the controlled browser's pages (tabs) in the active context, plus the context list. Pass newUrl to open a new page, switchTo (a page number from the list) to make one current, or close (a page number) to close one. Pass context to switch the active context ('default' or a name created by browser_launch), or closeContext to dispose of a named context and its pages.",
+      annotations: { title: "List / open / switch browser pages", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      description: "List the controlled browser's pages (tabs) in the active context, plus the context list. Pass newUrl to open a new page, switchTo (a page number from the list) to make one current, or close (a page number) to close one. Pass context to switch the active context ('default' or a name created by browser_launch), or closeContext to dispose of a named context and its pages. Destructive: closing a page or context discards its state. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         newUrl: z.string().optional(),
         switchTo: z.number().int().optional(),
@@ -1059,7 +1061,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_navigate",
     {
       title: "Navigate the current page",
-      description: "Go to a URL, or move through history: action url (default), back, forward or reload.",
+      annotations: { title: "Navigate the current page", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      description: "Go to a URL, or move through history: action url (default), back, forward or reload. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         url: z.string().optional(),
         action: z.enum(["url", "back", "forward", "reload"]).optional(),
@@ -1094,7 +1097,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_read",
     {
       title: "Read the current page",
-      description: "Read the current page the way an agent should: visible text plus the interactive elements (links, buttons, inputs, selects) with refs like e1, e2 that browser_click and browser_fill accept. Elements inside iframes are included too (marked with a frame field) and their refs work across frames. Refs reset on navigation, so read again after moving. Recent page console errors are included when present.",
+      annotations: { title: "Read the current page", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      description: "Read the current page the way an agent should: visible text plus the interactive elements (links, buttons, inputs, selects) with refs like e1, e2 that browser_click and browser_fill accept. Elements inside iframes are included too (marked with a frame field) and their refs work across frames. Refs reset on navigation, so read again after moving. Recent page console errors are included when present. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {},
     },
     wrap(async () => {
@@ -1202,7 +1206,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_click",
     {
       title: "Click an element",
-      description: "Click an element on the current page, addressed by ref (from browser_read), by CSS selector, or by visible text. Uses real mouse events at the element's center. button picks left (default), right or middle; clicks=2 double-clicks. Elements inside iframes work through refs.",
+      annotations: { title: "Click an element", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      description: "Click an element on the current page, addressed by ref (from browser_read), by CSS selector, or by visible text. Uses real mouse events at the element's center. button picks left (default), right or middle; clicks=2 double-clicks. Elements inside iframes work through refs. Destructive: a click can submit forms or trigger actions on the site. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         ref: z.string().optional(),
         selector: z.string().optional(),
@@ -1228,7 +1233,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_fill",
     {
       title: "Fill a form field",
-      description: "Fill an input, textarea or select on the current page, addressed by ref (from browser_read), CSS selector or visible label text. Types like a user (focus, select existing text, insert), so page frameworks see real input events. Set submit=true to press Enter afterwards.",
+      annotations: { title: "Fill a form field", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      description: "Fill an input, textarea or select on the current page, addressed by ref (from browser_read), CSS selector or visible label text. Types like a user (focus, select existing text, insert), so page frameworks see real input events. Set submit=true to press Enter afterwards. Destructive: replaces the field's current value; submit=true submits the form. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         ref: z.string().optional(),
         selector: z.string().optional(),
@@ -1294,7 +1300,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_keys",
     {
       title: "Send keys to the page",
-      description: "Send a key or shortcut to the current page, e.g. Enter, Tab, Escape, ctrl+l, ctrl+a, ctrl+shift+t, ArrowDown. Separate multiple keys with spaces in one call to send them in sequence.",
+      annotations: { title: "Send keys to the page", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      description: "Send a key or shortcut to the current page, e.g. Enter, Tab, Escape, ctrl+l, ctrl+a, ctrl+shift+t, ArrowDown. Separate multiple keys with spaces in one call to send them in sequence. Destructive: keys can submit forms or trigger actions on the site. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: { keys: z.string() },
     },
     wrap(async ({ keys }) => {
@@ -1309,7 +1316,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_eval",
     {
       title: "Run JavaScript in the page",
-      description: "Evaluate JavaScript in the current page and return the value (promises are awaited). The escape hatch for anything the other browser tools do not cover: reading DOM data, calling page functions, extracting structured content.",
+      annotations: { title: "Run JavaScript in the page", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      description: "Evaluate JavaScript in the current page and return the value (promises are awaited). The escape hatch for anything the other browser tools do not cover: reading DOM data, calling page functions, extracting structured content. Destructive: the script can change the page or act on the site with the browser's session. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: { expression: z.string() },
     },
     wrap(async ({ expression }) => {
@@ -1328,7 +1336,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_screenshot",
     {
       title: "Screenshot the current page",
-      description: "Capture the controlled browser's current page as an image (the page itself, not the desktop). Prefer browser_read when you only need text; screenshot when visual layout matters. fullPage=true captures the whole scrollable page and can be very large — use it sparingly. Defaults to jpeg to save tokens.",
+      annotations: { title: "Screenshot the current page", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      description: "Capture the controlled browser's current page as an image (the page itself, not the desktop). Prefer browser_read when you only need text; screenshot when visual layout matters. fullPage=true captures the whole scrollable page and can be very large — use it sparingly. Defaults to jpeg to save tokens. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         fullPage: z.boolean().optional(),
         format: z.enum(["png", "jpeg"]).optional().describe("Image format (default jpeg; png only when pixel-exact)"),
@@ -1356,7 +1365,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_wait",
     {
       title: "Wait for a page condition",
-      description: "Wait until a condition holds on the current page: a CSS selector appears, visible text appears, the URL contains a string, or the page finishes loading. Polls until timeoutMs (default 10000, max 60000).",
+      annotations: { title: "Wait for a page condition", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      description: "Wait until a condition holds on the current page: a CSS selector appears, visible text appears, the URL contains a string, or the page finishes loading. Polls until timeoutMs (default 10000, max 60000). Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         selector: z.string().optional(),
         text: z.string().optional(),
@@ -1395,7 +1405,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_hover",
     {
       title: "Hover an element",
-      description: "Move the mouse over an element (by ref, CSS selector or visible text) and leave it there briefly, so hover menus, tooltips and :hover states appear. Follow with browser_read or browser_screenshot to see the result.",
+      annotations: { title: "Hover an element", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      description: "Move the mouse over an element (by ref, CSS selector or visible text) and leave it there briefly, so hover menus, tooltips and :hover states appear. Follow with browser_read or browser_screenshot to see the result. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         ref: z.string().optional(),
         selector: z.string().optional(),
@@ -1418,7 +1429,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_drag",
     {
       title: "Drag between two points on the page",
-      description: "Press the mouse at a start element (fromRef / fromSelector / fromText), glide to an end element (toRef / toSelector / toText) or to explicit toX/toY page coordinates, and release. Works for sliders, sortable lists and mouse-driven drag widgets; pure HTML5 drag-and-drop targets may not react to synthetic mouse drags.",
+      annotations: { title: "Drag between two points on the page", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      description: "Press the mouse at a start element (fromRef / fromSelector / fromText), glide to an end element (toRef / toSelector / toText) or to explicit toX/toY page coordinates, and release. Works for sliders, sortable lists and mouse-driven drag widgets; pure HTML5 drag-and-drop targets may not react to synthetic mouse drags. Destructive: a drag can move or reorder data on the site. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         fromRef: z.string().optional(),
         fromSelector: z.string().optional(),
@@ -1455,7 +1467,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_pdf",
     {
       title: "Print the page to a PDF file",
-      description: "Print the current page to a PDF on this PC (Chromium's print-to-PDF). Returns the file path and size. Defaults to the browser downloads folder; pass an absolute path to save elsewhere.",
+      annotations: { title: "Print the page to a PDF file", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      description: "Print the current page to a PDF on this PC (Chromium's print-to-PDF). Returns the file path and size. Defaults to the browser downloads folder; pass an absolute path to save elsewhere. Destructive: an existing file at that path is overwritten. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         path: z.string().optional(),
         landscape: z.boolean().optional(),
@@ -1477,7 +1490,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_network",
     {
       title: "Inspect recent network requests",
-      description: "List the network requests the controlled browser has made recently (newest last): method, URL, status, MIME type, duration. Useful to debug loading problems or confirm data arrived. Pass filter to match a URL substring, failuresOnly for failed or 4xx/5xx requests.",
+      annotations: { title: "Inspect recent network requests", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      description: "List the network requests the controlled browser has made recently (newest last): method, URL, status, MIME type, duration. Useful to debug loading problems or confirm data arrived. Pass filter to match a URL substring, failuresOnly for failed or 4xx/5xx requests. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         limit: z.number().int().optional(),
         filter: z.string().optional(),
@@ -1512,7 +1526,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_cookies",
     {
       title: "Read browser cookies",
-      description: "List cookies in the controlled browser's profile: for one URL (its domain) or for the whole profile. Values are hidden unless includeValues=true - only ask for them when you truly need a session value.",
+      annotations: { title: "Read browser cookies", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      description: "List cookies in the controlled browser's profile: for one URL (its domain) or for the whole profile. Values are hidden unless includeValues=true - only ask for them when you truly need a session value. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         url: z.string().optional(),
         includeValues: z.boolean().optional(),
@@ -1548,7 +1563,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_emulate",
     {
       title: "Emulate a device / viewport",
-      description: "Override the page viewport and user agent: pass width+height (and mobile=true for a phone-like viewport with touch and a 2x scale), and/or a userAgent string. The override also applies to pages opened afterwards. reset=true clears all emulation.",
+      annotations: { title: "Emulate a device / viewport", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      description: "Override the page viewport and user agent: pass width+height (and mobile=true for a phone-like viewport with touch and a 2x scale), and/or a userAgent string. The override also applies to pages opened afterwards. reset=true clears all emulation. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         width: z.number().int().optional(),
         height: z.number().int().optional(),
@@ -1609,7 +1625,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_upload",
     {
       title: "Upload files through a file input",
-      description: "Set files on an <input type=file> identified by CSS selector, using absolute paths on this PC. The change event fires as if the user picked the files.",
+      annotations: { title: "Upload files through a file input", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      description: "Set files on an <input type=file> identified by CSS selector, using absolute paths on this PC. The change event fires as if the user picked the files. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         selector: z.string(),
         files: z.array(z.string()).min(1),
@@ -1631,7 +1648,8 @@ export function registerBrowserTools(registerTool, config, { text, failure }) {
     "browser_downloads",
     {
       title: "Check browser downloads",
-      description: "List files in the controlled browser's download folder (newest first). Files ending in .crdownload are still downloading. Pass waitFor (a filename substring) to wait until that download finishes.",
+      annotations: { title: "Check browser downloads", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      description: "List files in the controlled browser's download folder (newest first). Files ending in .crdownload are still downloading. Pass waitFor (a filename substring) to wait until that download finishes. Starts the controlled Chromium browser (a separate process with the gateway's own profile) first if it is not running.",
       inputSchema: {
         waitFor: z.string().optional(),
         timeoutMs: z.number().int().optional(),

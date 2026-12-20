@@ -79,16 +79,20 @@ function failure(error) {
   return { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] };
 }
 
-/** Tools that only read: annotated with readOnlyHint so MCP clients may
- * auto-approve them. Anything that writes, moves, executes or interacts
- * stays unannotated. Applied centrally in registerTool below, so tools from
- * desktop.js / browser.js are covered by name as well. */
-const READONLY_TOOLS = new Set([
-  "sys_info", "list_dir", "read_text", "read_file_base64", "job_status", "stat_path", "search_text", "find_files", "file_hash", "dsh_sessions",
-  "screen_info", "screenshot", "screenshot_window", "list_windows", "list_processes", "clipboard_get",
-  "find_on_screen", "find_color", "find_image", "ui_tree",
-  "browser_pages", "browser_read", "browser_screenshot", "browser_network", "browser_cookies", "browser_downloads",
-]);
+/** Every tool declares all four MCP behaviour hints inline in its definition
+ * (annotations: readOnlyHint, destructiveHint, idempotentHint, openWorldHint),
+ * so hosts can decide when to ask the user first. registerTool refuses a tool
+ * whose hints are missing, non-boolean or contradictory. */
+export const TOOL_HINTS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"];
+
+export function checkAnnotations(name, definition) {
+  const a = definition && definition.annotations;
+  if (!a || typeof a !== "object") throw new Error("tool " + name + ": missing annotations");
+  for (const hint of TOOL_HINTS) {
+    if (typeof a[hint] !== "boolean") throw new Error("tool " + name + ": annotations." + hint + " must be true or false");
+  }
+  if (a.readOnlyHint && a.destructiveHint) throw new Error("tool " + name + ": a read-only tool cannot be destructive");
+}
 
 export function buildServer(config) {
   const server = new McpServer({ name: APP.name, version: APP.version }, { instructions: "Session discipline: initialize once, then reuse the returned Mcp-Session-Id for every later call on this connection. Do not re-initialize per call: each initialize adds a new connector record on the host gateway panel. Sessions expire after 30 minutes idle; re-initialize only after a session error or expiry. Prefer batching related work into fewer, larger calls over many small probes." });
@@ -98,7 +102,8 @@ export function buildServer(config) {
   const registerTool = (name, definition, handler) => {
     registered.push(name);
     descriptions[name] = definition.description || "";
-    handles[name] = server.registerTool(name, READONLY_TOOLS.has(name) ? { ...definition, annotations: { ...(definition.annotations || {}), readOnlyHint: true } } : definition, async (...a) => {
+    checkAnnotations(name, definition);
+    handles[name] = server.registerTool(name, definition, async (...a) => {
       if (disabledTools.has(name)) return failure("工具 " + name + " 已被网关管理员禁用（在 MCP 面板里可重新启用）。");
       const gate = await gateDangerous(name, a[0]);
       if (gate) return gate;
@@ -113,7 +118,8 @@ export function buildServer(config) {
     "sys_info",
     {
       title: "System info",
-      description: "Report host, root directory, DSH launcher availability and this gateway's settings.",
+      annotations: { title: "System info", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: "Report host, root directory, DSH launcher availability and this gateway's settings. Runs the DSH command line once with --help (result cached briefly) to check the launcher.",
       inputSchema: {},
     },
     async () => {
@@ -134,6 +140,7 @@ export function buildServer(config) {
     "list_dir",
     {
       title: "List directory",
+      annotations: { title: "List directory", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: "List files and directories. Relative paths resolve against the configured root.",
       inputSchema: {
         path: z.string().describe("Directory path"),
@@ -154,6 +161,7 @@ export function buildServer(config) {
     "read_text",
     {
       title: "Read text file",
+      annotations: { title: "Read text file", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: "Read a UTF-8 text file by line range. Use line offsets for large files.",
       inputSchema: {
         path: z.string(),
@@ -171,7 +179,8 @@ export function buildServer(config) {
     "write_text",
     {
       title: "Write text file",
-      description: "Create or overwrite a UTF-8 text file, creating parent directories. Pass append to add instead.",
+      annotations: { title: "Write text file", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+      description: "Create or overwrite a UTF-8 text file, creating parent directories. Pass append to add instead. Destructive: overwrites an existing file.",
       inputSchema: {
         path: z.string(),
         content: z.string(),
@@ -188,6 +197,7 @@ export function buildServer(config) {
     "stat_path",
     {
       title: "Stat path",
+      annotations: { title: "Stat path", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: "Size, type and timestamps for one path.",
       inputSchema: { path: z.string() },
     },
@@ -200,6 +210,7 @@ export function buildServer(config) {
     "search_text",
     {
       title: "Search file contents",
+      annotations: { title: "Search file contents", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: "Regex search across a directory tree. Skips node_modules, .git and binary files.",
       inputSchema: {
         path: z.string().describe("Directory to search"),
@@ -218,7 +229,7 @@ export function buildServer(config) {
 
   registerTool(
     "move_path",
-    { title: "Move or rename", description: "Move or rename a file or directory.", inputSchema: { from: z.string(), to: z.string() } },
+    { title: "Move or rename", annotations: { title: "Move or rename", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }, description: "Move or rename a file or directory. Destructive: an existing file at the destination is replaced.", inputSchema: { from: z.string(), to: z.string() } },
     async ({ from, to }) => {
       try { const r = await movePath(resolve(from), resolve(to)); return text({ from: show(r.from), to: show(r.to) }); }
       catch (e) { return failure(e); }
@@ -227,7 +238,7 @@ export function buildServer(config) {
 
   registerTool(
     "copy_path",
-    { title: "Copy file", description: "Copy one file, creating parent directories.", inputSchema: { from: z.string(), to: z.string() } },
+    { title: "Copy file", annotations: { title: "Copy file", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false }, description: "Copy one file, creating parent directories. Destructive: an existing destination file is overwritten.", inputSchema: { from: z.string(), to: z.string() } },
     async ({ from, to }) => {
       try { const r = await copyPath(resolve(from), resolve(to)); return text({ from: show(r.from), to: show(r.to) }); }
       catch (e) { return failure(e); }
@@ -238,6 +249,7 @@ export function buildServer(config) {
     "delete_path",
     {
       title: "Delete path",
+      annotations: { title: "Delete path", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       description: "Delete a file or directory. Directories require recursive=true. This is irreversible.",
       inputSchema: { path: z.string(), recursive: z.boolean().optional() },
     },
@@ -251,7 +263,8 @@ export function buildServer(config) {
     "shell",
     {
       title: "Run shell command",
-      description: "Execute a command locally and return stdout, stderr and exit code. Full machine control. Commands with nested quotes are mangled by cmd: prefer shell \"powershell\" for those. For anything that may run longer than about a minute (installs, builds, downloads), pass background: true to get a jobId at once, then poll job_status.",
+      annotations: { title: "Run shell command", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      description: "Execute a command locally and return stdout, stderr and exit code. Full machine control. Commands with nested quotes are mangled by cmd: prefer shell \"powershell\" for those. For anything that may run longer than about a minute (installs, builds, downloads), pass background: true to get a jobId at once, then poll job_status. Destructive: can change or delete anything this user account can.",
       inputSchema: {
         command: z.string(),
         shell: z.enum(["cmd", "bash", "powershell"]).optional().describe("Default cmd"),
@@ -282,8 +295,9 @@ export function buildServer(config) {
     "dsh_run",
     {
       title: "Run a DSH task",
+      annotations: { title: "Run a DSH task", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
       description:
-        "Ask the local DeepSeek Harness to perform a task and return its answer. Each call is a fresh headless process unless sessionId is given to continue one.",
+        "Ask the local DeepSeek Harness to perform a task and return its answer. Each call is a fresh headless process unless sessionId is given to continue one. Destructive: the DSH agent can read, change or delete files and run commands on this PC.",
       inputSchema: {
         task: z.string().describe("Natural-language task for DSH"),
         sessionId: z.string().optional().describe("Continue this persisted session instead of starting fresh"),
@@ -306,6 +320,7 @@ export function buildServer(config) {
     "dsh_sessions",
     {
       title: "List DSH sessions",
+      annotations: { title: "List DSH sessions", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: "List persisted DSH sessions on this machine so a client can pick one to continue.",
       inputSchema: { limit: z.number().int().min(1).max(500).optional() },
     },
@@ -318,6 +333,7 @@ export function buildServer(config) {
     "find_files",
     {
       title: "Find files by name",
+      annotations: { title: "Find files by name", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: "Recursively find files whose name matches a glob pattern (e.g. *.json, client*). Skips node_modules and .git. Relative paths resolve against the configured root.",
       inputSchema: {
         path: z.string().optional().describe("Directory to search under; defaults to the root"),
@@ -338,6 +354,7 @@ export function buildServer(config) {
     "file_hash",
     {
       title: "Hash a file",
+      annotations: { title: "Hash a file", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: "Compute a file's hash (SHA256 by default; also sha1, sha512, md5).",
       inputSchema: {
         path: z.string(),
@@ -365,6 +382,7 @@ export function buildServer(config) {
     "job_status",
     {
       title: "Background job status",
+      annotations: { title: "Background job status", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: "Status of a background shell job started with shell background: true: running or finished, exit code, and the tail of stdout/stderr. Omit jobId to list all jobs (finished jobs are kept for 1 hour).",
       inputSchema: {
         jobId: z.string().optional(),
@@ -381,7 +399,8 @@ export function buildServer(config) {
     "job_kill",
     {
       title: "Stop a background job",
-      description: "Stop a running background shell job and its whole process tree.",
+      annotations: { title: "Stop a background job", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: "Stop a running background shell job and its whole process tree. Destructive: the job's unfinished work is lost.",
       inputSchema: { jobId: z.string() },
     },
     async ({ jobId }) => {
@@ -394,6 +413,7 @@ export function buildServer(config) {
     "read_file_base64",
     {
       title: "Read binary file",
+      annotations: { title: "Read binary file", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       description: "Read any file (images, zips, installers, videos) as base64 by byte range. Large files come in chunks: call again with offset = nextOffset until eof is true; check the result with file_hash.",
       inputSchema: {
         path: z.string(),
@@ -414,7 +434,8 @@ export function buildServer(config) {
     "write_file_base64",
     {
       title: "Write binary file",
-      description: "Write base64 bytes to a file: overwrite (default), mode append, or at a byte offset for resumable chunked uploads. Send big files in chunks of about 1 MB or less and pass sha256: true on the last chunk to verify the whole file.",
+      annotations: { title: "Write binary file", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+      description: "Write base64 bytes to a file: overwrite (default), mode append, or at a byte offset for resumable chunked uploads. Send big files in chunks of about 1 MB or less and pass sha256: true on the last chunk to verify the whole file. Destructive: overwrites an existing file.",
       inputSchema: {
         path: z.string(),
         data: z.string().describe("Base64 bytes"),
@@ -435,7 +456,8 @@ export function buildServer(config) {
     "download_url",
     {
       title: "Download a URL to the PC",
-      description: "Download an http(s) URL straight to a file on this PC, streamed, with its SHA256. The fastest way to move a big file to this machine: host it somewhere (a presigned link, a release asset) and call this. Writes a .part file and renames on success.",
+      annotations: { title: "Download a URL to the PC", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+      description: "Download an http(s) URL straight to a file on this PC, streamed, with its SHA256. The fastest way to move a big file to this machine: host it somewhere (a presigned link, a release asset) and call this. Writes a .part file and renames on success. Destructive: an existing file at path is replaced.",
       inputSchema: {
         url: z.string(),
         path: z.string().describe("Destination file"),
@@ -456,7 +478,8 @@ export function buildServer(config) {
     "zip_compress",
     {
       title: "Compress to zip",
-      description: "Compress a file or directory into a zip archive (overwrites the destination).",
+      annotations: { title: "Compress to zip", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: "Compress a file or directory into a zip archive (overwrites the destination). Destructive.",
       inputSchema: { path: z.string(), destination: z.string() },
     },
     async ({ path, destination }) => {
@@ -480,7 +503,8 @@ export function buildServer(config) {
     "zip_extract",
     {
       title: "Extract a zip",
-      description: "Extract a zip archive into the destination directory (created when missing; existing files are overwritten).",
+      annotations: { title: "Extract a zip", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: "Extract a zip archive into the destination directory (created when missing; existing files are overwritten). Destructive.",
       inputSchema: { path: z.string(), destination: z.string() },
     },
     async ({ path, destination }) => {
@@ -508,6 +532,7 @@ export function buildServer(config) {
       "gateway_tools",
       {
         title: "Reveal gateway tools (lazy entry)",
+        annotations: { title: "Reveal gateway tools (lazy entry)", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
         description: "Reveal this PC gateway's tools for the session. Lazy loading is on, so only this entry is visible until you call it. Categories - files: list_dir, read_text, write_text, read_file_base64, write_file_base64, download_url, stat_path, search_text, move_path, copy_path, delete_path, find_files, file_hash, zip_compress, zip_extract; shell and DSH: shell, job_status, job_kill, dsh_run, dsh_sessions, sys_info; desktop: screenshot, screenshot_window, wait_screen_change, ui_tree, find_on_screen, screen_info, mouse_move, mouse_click, mouse_drag, mouse_scroll, type_text, key_press, list_windows, focus_window, window_control, open_app, list_processes, kill_process, clipboard_get, clipboard_set, notify, wait, find_color, find_image; browser: browser_launch, browser_pages, browser_navigate, browser_read, browser_click, browser_fill, browser_keys, browser_eval, browser_screenshot, browser_wait, browser_upload, browser_downloads, browser_pdf, browser_network, browser_cookies, browser_hover, browser_drag, browser_emulate. Call with no arguments to reveal all tools, or pass query (a word from a tool name or description, e.g. screenshot) or names to reveal only what you need. Revealed tools join your tool list from the next step and stay available until the session ends. Session errors: if any call fails with a no-session error (for example 'a kicked session must reconnect'), your session expired - the gateway sweeps sessions idle for 30 minutes, restarts drop all sessions, and the owner can kick a session from the panel. Do not investigate ports, services or config files; simply reconnect (send initialize again), call gateway_tools once more, and retry the failed tool. Multiple sessions may use this gateway at the same time; a new session never disconnects an existing one. Sessions from this machine itself (the local DSH bridge) get every tool revealed automatically at connect time and do not need this call.",
         inputSchema: {
           query: z.string().optional().describe("Only reveal tools whose name or description contains this text"),
