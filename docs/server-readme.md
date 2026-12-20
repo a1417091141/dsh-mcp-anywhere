@@ -10,7 +10,7 @@
 
 | 接口 | 鉴权 | 说明 |
 |---|---|---|
-| `GET /health` | 否 | 探活，只回版本、工具数、运行时长等元信息 |
+| `GET /health` | 否 | 探活：不带令牌只回 `{ok, version}`；带正确令牌才回根目录、令牌来源、工具列表、运行时长等详情 |
 | `POST /mcp` | Bearer | MCP 主通道（initialize 建会话，后续请求带 `mcp-session-id`） |
 | `GET /calls` | Bearer | 连接者、会话、调用统计、工具开关、安全日志、完整日志大小 |
 | `DELETE /calls` | Bearer | 清空调用记录（不影响在线会话） |
@@ -35,7 +35,9 @@ powershell -File start-gateway.ps1 # 后台运行 + 放行防火墙（需管理�
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `DSH_MCP_PORT` | 8787 | 监听端口 |
-| `DSH_MCP_HOST` | 0.0.0.0 | 绑定地址；改 127.0.0.1 则只走本机/隧道 |
+| `DSH_MCP_HOST` | 127.0.0.1 | 绑定地址（v1.6.3 起默认只听本机回环，同时听 ::1）；走隧道 / 反向代理保持默认即可。**直接用 IP 访问（局域网或公网 IP:端口）必须设为 0.0.0.0** |
+| `DSH_MCP_MAX_SESSIONS` | 32 | 同时在线的 MCP 会话上限；满了新连接会挤掉最久没活动的会话 |
+| `DSH_MCP_SESSION_IDLE_MS` | 1800000 | 会话空闲多久后回收（毫秒） |
 | `DSH_MCP_TOKEN` | 自动生成 | 覆盖 token |
 | `DSH_MCP_ROOT` | 用户主目录 | 相对路径与命令的基准目录 |
 | `DSH_MCP_TIMEOUT_MS` | 120000 | 单次命令/任务超时 |

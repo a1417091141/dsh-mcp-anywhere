@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 const UTF8 = new TextDecoder("utf-8", { fatal: false });
 const GBK = (() => {
@@ -11,10 +11,32 @@ const GBK = (() => {
  * This must run on the COMPLETE output: decoding chunk by chunk mangles any
  * multi-byte character that happens to straddle a chunk boundary.
  */
-function decode(buffer) {
-  const utf8 = UTF8.decode(buffer);
+export function decode(buffer) {
+  // A capped buffer (maxBytes, or a job tail that dropped its oldest chunks)
+  // can start or end in the middle of a UTF-8 character. Judge the encoding
+  // on the whole characters only, or one cut character sends perfectly good
+  // UTF-8 output down the GBK path and garbles all of it.
+  const core = utf8Core(buffer);
+  const utf8 = UTF8.decode(core);
   if (!utf8.includes("\uFFFD") || !GBK) return utf8;
   return GBK.decode(buffer);
+}
+
+/** The buffer without a leading run of continuation bytes or a trailing
+ * incomplete multi-byte sequence: the largest slice a cut could not break. */
+export function utf8Core(buffer) {
+  let start = 0;
+  while (start < buffer.length && start < 3 && (buffer[start] & 0xc0) === 0x80) start++;
+  let end = buffer.length;
+  // Walk back over at most 3 continuation bytes to the last lead byte.
+  let i = end - 1;
+  while (i >= start && end - i <= 3 && (buffer[i] & 0xc0) === 0x80) i--;
+  if (i >= start) {
+    const b = buffer[i];
+    const need = b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc0 ? 2 : 1;
+    if (need > 1 && end - i < need) end = i;
+  }
+  return start === 0 && end === buffer.length ? buffer : buffer.subarray(start, end);
 }
 
 const SHELLS = {
@@ -25,7 +47,13 @@ const SHELLS = {
 
 /** Kill the child and, on Windows, its whole process tree: cmd.exe alone
  * dying would leave grandchildren (node, browsers, build tools) running. */
-function killTree(child) {
+function killTree(child, { sync = false } = {}) {
+  if (sync && process.platform === "win32" && child.pid) {
+    // Exit path: the event loop will not run again, so wait for taskkill.
+    try { spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore", timeout: 5000 }); } catch {}
+    try { child.kill("SIGKILL"); } catch {}
+    return;
+  }
   if (process.platform === "win32" && child.pid) {
     try {
       const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
@@ -157,6 +185,20 @@ export function jobStatus(id, { tailChars = 8000 } = {}) {
 export function listJobs() {
   sweepJobs();
   return [...jobs.values()].map((j) => ({ jobId: j.id, command: j.command.length > 120 ? j.command.slice(0, 120) + "…" : j.command, running: !j.endedAt, exitCode: j.exitCode, startedAt: new Date(j.startedAt).toISOString() }));
+}
+
+/** Kill every running background job's process tree. Called when the
+ * gateway stops so long jobs do not outlive it as orphans. */
+export function killAllJobs({ sync = false } = {}) {
+  let n = 0;
+  for (const j of jobs.values()) {
+    if (j.endedAt || j.killed) continue;
+    j.killed = true;
+    clearTimeout(j.timer);
+    killTree(j.child, { sync });
+    n++;
+  }
+  return n;
 }
 
 export function killJob(id) {

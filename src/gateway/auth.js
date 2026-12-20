@@ -72,6 +72,14 @@ export function createAuthLimiter({ maxFails = 10, windowMs = 10 * 60 * 1000, bl
   };
 }
 
+/** True when the request carries the current bearer token. Does not count
+ * as a failed attempt either way: for routes that answer less, not refuse. */
+export function hasValidToken(config, req) {
+  const header = (typeof req.get === "function" ? req.get("authorization") : req.headers?.authorization) || "";
+  const match = /^Bearer\s+(.+)$/i.exec(String(header).trim());
+  return Boolean(match && sameToken(currentToken(config), match[1].trim()));
+}
+
 /** Bearer-only auth: query strings and cookies are rejected so tokens never land in logs. */
 export function bearerAuth(config, onFail, limiter) {
   return (req, res, next) => {

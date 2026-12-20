@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { APP } from "./config.js";
-import { bearerAuth, clientAddress, createAuthLimiter } from "./auth.js";
+import { bearerAuth, clientAddress, createAuthLimiter, hasValidToken } from "./auth.js";
 import { jobStatus, killJob, listJobs, runShell, startJob } from "./exec.js";
 import { listSessions, probeDsh, runTask } from "./dsh.js";
 import { copyPath, deletePath, downloadUrl, findFiles, listDir, movePath, readBase64, readText, searchTree, statPath, writeBase64, writeText } from "./fsops.js";
@@ -567,7 +567,7 @@ export function buildServer(config) {
 }
 
 /** Express app: session-based MCP over Streamable HTTP. initialize creates a session; kicking drops that one session and the client may reconnect. */
-export function createApp(config) {
+export function createApp(config, { onShutdown } = {}) {
   const app = express();
   app.use(express.json({ limit: "32mb" }));
   const toolLog = [];
@@ -649,9 +649,15 @@ export function createApp(config) {
   }
   const persistDanger = () => { if (dangerFile) { try { writeFileSync(dangerFile, JSON.stringify({ policy: dangerPolicy }) + "\n"); } catch {} } };
   const toolNames = buildServer(config).__toolNames;
+  const transports = new Map();
+  const sessions = new Map();
+  const maxSessions = config.maxSessions || 32;
 
+  // Liveness for anyone; the details (root, token source, tool list) only
+  // with the bearer token.
   app.get("/health", (req, res) => {
-    res.json({ ok: true, name: APP.name, version: APP.version, root: config.root, tools: toolNames.length, toolNames, tokenSource: config.tokenSource, startedAt: new Date(startedAt).toISOString(), uptimeSec: Math.floor((Date.now() - startedAt) / 1000) });
+    if (!hasValidToken(config, req)) { res.json({ ok: true, version: APP.version }); return; }
+    res.json({ ok: true, name: APP.name, version: APP.version, root: config.root, tools: toolNames.length, toolNames, tokenSource: config.tokenSource, startedAt: new Date(startedAt).toISOString(), uptimeSec: Math.floor((Date.now() - startedAt) / 1000), sessions: sessions.size, maxSessions });
   });
 
   app.use("/mcp", auth);
@@ -676,20 +682,30 @@ export function createApp(config) {
       else reg[name].enable();
     }
   };
-  const transports = new Map();
-  const sessions = new Map();
+  const closeSession = (sid) => {
+    const t = transports.get(sid);
+    transports.delete(sid);
+    sessions.delete(sid);
+    if (t) t.close().catch(() => {});
+  };
+  const idleMs = config.sessionIdleMs || 30 * 60 * 1000;
   const sweep = setInterval(() => {
-    const cutoff = Date.now() - 30 * 60 * 1000;
+    const cutoff = Date.now() - idleMs;
     for (const [sid, s] of sessions) {
-      if (new Date(s.lastSeen).getTime() < cutoff) {
-        const t = transports.get(sid);
-        transports.delete(sid);
-        sessions.delete(sid);
-        if (t) t.close().catch(() => {});
-      }
+      if (new Date(s.lastSeen).getTime() < cutoff) closeSession(sid);
     }
-  }, 60 * 1000);
+  }, Math.min(60 * 1000, idleMs));
   sweep.unref?.();
+  // At the session cap, make room by closing the least recently used
+  // session (it can reconnect, or is resurrected on its next call).
+  const makeRoomForSession = () => {
+    while (sessions.size >= maxSessions) {
+      let oldest = null;
+      for (const [sid, s] of sessions) if (!oldest || String(s.lastSeen) < String(oldest[1].lastSeen)) oldest = [sid, s];
+      if (!oldest) break;
+      closeSession(oldest[0]);
+    }
+  };
 
   app.post("/mcp", async (req, res) => {
     const callerAddr = clientAddress(req);
@@ -799,6 +815,7 @@ export function createApp(config) {
           return;
         }
         if (!transport) {
+        makeRoomForSession();
         server = buildServer(config);
         applyDisabled(server);
         liveServers.add(server);
@@ -966,6 +983,14 @@ export function createApp(config) {
     if (!p) { res.status(404).json({ error: "no such pending approval" }); return; }
     p.decide(req.body?.allow === true);
     res.json({ ok: true, decided: req.params.id });
+  });
+
+  // Graceful stop for the panel and scripts: background job trees are killed
+  // before the process exits (a hard kill cannot run that cleanup).
+  app.post("/shutdown", auth, (req, res) => {
+    if (typeof onShutdown !== "function") { res.status(404).json({ error: "shutdown not available in this host" }); return; }
+    res.json({ ok: true, stopping: true });
+    setTimeout(onShutdown, 100).unref?.();
   });
 
   // The complete call log: download its content or clear it.

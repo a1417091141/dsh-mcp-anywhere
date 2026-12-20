@@ -16,7 +16,7 @@ async function fetchConnections(port) {
     const headers = { Authorization: "Bearer " + token };
     const [callsRes, healthRes] = await Promise.all([
       fetch("http://127.0.0.1:" + port + "/calls", { headers, signal: AbortSignal.timeout(2500) }),
-      fetch("http://127.0.0.1:" + port + "/health", { signal: AbortSignal.timeout(2500) }),
+      fetch("http://127.0.0.1:" + port + "/health", { headers, signal: AbortSignal.timeout(2500) }),
     ]);
     if (!callsRes.ok) return null;
     const calls = await callsRes.json();
@@ -195,16 +195,18 @@ export class GatewayControl {
   /** Probe the gateway locally and over its public address; a public failure usually means the public IP changed or the router forwarding broke. */
   async selftest() {
     const settings = this.settings();
-    const probe = async (url, ms) => {
+    const probe = async (url, ms, headers = {}) => {
       const t0 = Date.now();
       try {
-        const r = await fetch(url, { signal: AbortSignal.timeout(ms) });
+        const r = await fetch(url, { headers, signal: AbortSignal.timeout(ms) });
         if (!r.ok) return { ok: false, ms: Date.now() - t0, error: "HTTP " + r.status };
         const j = await r.json().catch(() => null);
         return { ok: Boolean(j && j.ok), ms: Date.now() - t0, version: j?.version ?? null, tools: j?.tools ?? null };
       } catch (e) { return { ok: false, ms: Date.now() - t0, error: e instanceof Error ? e.message : String(e) }; }
     };
-    const local = await probe("http://127.0.0.1:" + settings.port + "/health", 3000);
+    // The token only goes to the loopback probe; the public probe stays anonymous.
+    const token = readToken();
+    const local = await probe("http://127.0.0.1:" + settings.port + "/health", 3000, token ? { Authorization: "Bearer " + token } : {});
     const endpoints = await endpointsFor(settings);
     const pub = endpoints.public ? await probe(endpoints.public.replace(/\/mcp$/, "/health"), 6000) : null;
     return { local, public: pub, publicUrl: endpoints.public, checkedAt: new Date().toISOString() };

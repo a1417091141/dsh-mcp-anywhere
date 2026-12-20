@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export const APP = { name: "dsh-mcp-anywhere", version: "1.6.2" };
+export const APP = { name: "dsh-mcp-anywhere", version: "1.6.3" };
 
 const STATE_DIR = process.env.DSH_MCP_STATE_DIR || join(homedir(), ".dsh", "dsh-mcp-anywhere");
 
@@ -31,7 +31,9 @@ export function loadConfig() {
   return {
     name: APP.name,
     version: APP.version,
-    host: process.env.DSH_MCP_HOST || "0.0.0.0",
+    /** Loopback by default: reach it through a tunnel / reverse proxy on this
+     * machine. Direct-IP (LAN / public) deployments set DSH_MCP_HOST=0.0.0.0. */
+    host: process.env.DSH_MCP_HOST || "127.0.0.1",
     port: Number(process.env.DSH_MCP_PORT || 8787),
     token,
     tokenSource: source,
@@ -50,6 +52,10 @@ export function loadConfig() {
     /** Per-command / per-task wall clock ceiling. */
     timeoutMs: Number(process.env.DSH_MCP_TIMEOUT_MS || 120000),
     maxBytes: Number(process.env.DSH_MCP_MAX_BYTES || 1024 * 1024),
+    /** Concurrent MCP sessions; at the cap a new initialize evicts the least recently used one. */
+    maxSessions: Math.max(1, Number(process.env.DSH_MCP_MAX_SESSIONS || 32) || 32),
+    /** Sessions idle longer than this are closed by the sweep. */
+    sessionIdleMs: Math.max(60000, Number(process.env.DSH_MCP_SESSION_IDLE_MS || 30 * 60 * 1000) || 30 * 60 * 1000),
     /** Controlled browser: always the system default (first available
      * Chromium). The only panel option is headless on/off. */
     browser: {

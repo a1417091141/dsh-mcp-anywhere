@@ -1,6 +1,6 @@
 # dsh-mcp-anywhere：DSH 远程控制网关插件
 
-[![version](https://img.shields.io/badge/version-v1.6.0-blue)](https://github.com/a1417091141/dsh-mcp-anywhere/releases) ![license](https://img.shields.io/badge/license-MIT-green) ![tools](https://img.shields.io/badge/tools-62-orange) ![platform](https://img.shields.io/badge/platform-Windows-lightblue) ![IPv6](https://img.shields.io/badge/IPv6-dual--stack-purple)
+[![version](https://img.shields.io/badge/version-v1.6.3-blue)](https://github.com/a1417091141/dsh-mcp-anywhere/releases) ![license](https://img.shields.io/badge/license-MIT-green) ![tools](https://img.shields.io/badge/tools-63%20%2B%20gateway__tools-orange) [![CI](https://github.com/a1417091141/dsh-mcp-anywhere/actions/workflows/ci.yml/badge.svg)](https://github.com/a1417091141/dsh-mcp-anywhere/actions/workflows/ci.yml) ![platform](https://img.shields.io/badge/platform-Windows-lightblue) ![IPv6](https://img.shields.io/badge/IPv6-dual--stack-purple)
 [![dsh.so risk](https://cdn.dsh.so/badge/dsh-mcp-anywhere-a1417091141.svg)](https://www.dsh.so/artifact/dsh-mcp-anywhere-a1417091141/?ref=badge)
 [![dsh.so install · dsh 0.2.3-alpha.4](https://cdn.dsh.so/badge/install/dsh-mcp-anywhere-a1417091141@0.2.3-alpha.4.svg)](https://www.dsh.so/artifact/dsh-mcp-anywhere-a1417091141/?ref=badge-install)
 
@@ -35,7 +35,7 @@
 
 选「弹窗确认」时，高危调用会先停住，面板弹出批准框显示工具名与具体内容，点允许才执行，90 秒超时自动拒绝。
 
-**English** — Turn a Windows PC into a network MCP server for DeepSeek Harness (DSH): files, shell, full desktop control, real browser automation and DSH task delegation behind a bearer token — 63 tools, managed from a built-in panel with connection history, per-tool toggles, a high-risk approval policy, security logs and one-click self-update. Works with any MCP client, not just DSH. Full English documentation: [docs/DETAIL.en.md](docs/DETAIL.en.md). A live, captured tool-usage walkthrough is in [docs/DEMO.md](docs/DEMO.md).
+**English** — Turn a Windows PC into a network MCP server for DeepSeek Harness (DSH): files, shell, full desktop control, real browser automation and DSH task delegation behind a bearer token — 63 tools, managed from a built-in panel with connection history, per-tool toggles, a high-risk approval policy, security logs and one-click self-update. Works with any MCP client, not just DSH. Since v1.6.3 the gateway binds 127.0.0.1 / ::1 by default (tunnel / reverse-proxy setups); direct-IP deployments (LAN or public IP:port) must set `DSH_MCP_HOST=0.0.0.0`. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Full English documentation: [docs/DETAIL.en.md](docs/DETAIL.en.md). A live, captured tool-usage walkthrough is in [docs/DEMO.md](docs/DEMO.md).
 
 ## 功能总览
 
@@ -100,7 +100,7 @@
 2. 重启 DSH。
 4. 在插件面板点「启动网关」（若设置里开了「跟随DSH启动」，重启 DSH 后会自动启动，无需这一步）。
 5. 读取令牌：`%USERPROFILE%\.dsh\dsh-mcp-anywhere\token.txt`（首次启动自动生成）。
-6. 自检：请求 `GET http://127.0.0.1:8787/health`，返回版本号与工具数即网关正常。再按 MCP 协议验证一次：向 `http://127.0.0.1:8787/mcp` 发送 `initialize`（请求头带 `Authorization: Bearer <令牌>`），保存返回的 `mcp-session-id`，发送 `notifications/initialized` 后调用 `sys_info`，能返回系统信息即全链路通。
+6. 自检：请求 `GET http://127.0.0.1:8787/health`，返回 `ok` 与版本号即网关正常（带 `Authorization: Bearer <令牌>` 时还会返回工具数、根目录等详情）。再按 MCP 协议验证一次：向 `http://127.0.0.1:8787/mcp` 发送 `initialize`（请求头带 `Authorization: Bearer <令牌>`），保存返回的 `mcp-session-id`，发送 `notifications/initialized` 后调用 `sys_info`，能返回系统信息即全链路通。
 
 ### 连接已有网关（只是使用时）
 
@@ -130,6 +130,7 @@
 
 - MCP 地址：`http://<这台电脑的公网 IP 或域名>:8787/mcp`
 - 请求头：`Authorization: Bearer <令牌>`
+- **监听地址（v1.6.3 起默认 127.0.0.1）**：直接 `node server.js` 启动、或首次安装插件时，网关默认只听本机回环（127.0.0.1 与 ::1），适合 Cloudflare Tunnel / Tailscale / 本机反向代理。**要用 IP 直连（局域网 IP、公网 IP:端口、公网 IPv6），必须把监听地址设为 `0.0.0.0`**：面板「设置 → 监听地址」，或环境变量 `DSH_MCP_HOST=0.0.0.0`。`start-gateway.bat` 与 `start-gateway.ps1` 已默认写 0.0.0.0；之前在面板里保存过设置的老用户保留原来的值，不受影响
 - 只在局域网用就填内网 IP；要公网访问，需要在路由器上把 8787 端口转发到这台电脑，并放行 Windows 防火墙（以管理员身份运行一次 `start-gateway.ps1` 可自动放行）
 - **IPv6**：网关同时监听 IPv6。电脑有公网 IPv6 时（面板「对外地址」里会直接列出，可一键复制），用 `http://[<IPv6 地址>]:8787/mcp` 直连，不需要端口转发；能否从外网连入取决于路由器/光猫的 IPv6 防火墙设置
 - 任何标准 MCP 客户端都可以连，不限于 DSH
@@ -204,6 +205,9 @@
 ## 可选配置（环境变量）
 
 - `DSH_MCP_PORT`：端口，默认 8787
+- `DSH_MCP_HOST`：监听地址，默认 `127.0.0.1`（同时听 `::1`）；IP 直连部署设 `0.0.0.0`（同时听 `::`）
+- `DSH_MCP_MAX_SESSIONS`：同时在线的 MCP 会话上限，默认 32，满了新连接挤掉最久没活动的会话
+- `DSH_MCP_SESSION_IDLE_MS`：会话空闲回收时间，默认 1800000（30 分钟）
 - `DSH_MCP_ROOT`：文件和命令工具的工作根目录，默认是用户主目录
 - `DSH_MCP_TOKEN`：指定令牌，不设则用令牌文件里的
 - `DSH_MCP_DIR`：网关服务目录，默认是插件根目录，一般不用改
@@ -216,6 +220,7 @@
 - 不用的时候，在插件面板里把网关停掉
 - 公网端口转发建议只在需要时开启；链路是明文 HTTP，有条件的话在前面套一层 HTTPS 反向代理或改走 Tailscale / Cloudflare Tunnel
 - 担心令牌泄露时，把「高危操作」设为弹窗确认或全部禁止：最危险的几类操作会先经你本人批准（或直接拒绝），令牌被盗也动不了关键东西
+- 发现安全漏洞请按 [SECURITY.md](SECURITY.md) 通过 GitHub 私密安全通告报告，不要公开提 issue
 
 ## 常见问题
 

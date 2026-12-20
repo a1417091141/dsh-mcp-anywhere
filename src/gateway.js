@@ -229,6 +229,15 @@ export function startGateway({ dir = DEFAULT_DIR, port = DEFAULT_PORT, host, tim
 export async function stopGateway(port = DEFAULT_PORT) {
   const pid = readPid();
   let killed = false;
+  // Ask the gateway to stop itself first, so it can kill its background job
+  // trees; fall through to the hard kill if it does not go down in time.
+  const token = readToken();
+  if (token && await probePort(port)) {
+    try {
+      await fetch("http://127.0.0.1:" + port + "/shutdown", { method: "POST", headers: { Authorization: "Bearer " + token }, signal: AbortSignal.timeout(2000) });
+      for (let i = 0; i < 20 && await probePort(port, 300); i += 1) await new Promise((r) => setTimeout(r, 150));
+    } catch {}
+  }
   if (isAlive(pid)) {
     try {
       process.kill(pid, "SIGKILL");

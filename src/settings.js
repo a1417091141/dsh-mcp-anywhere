@@ -6,7 +6,8 @@ const FILE = "settings.json";
 
 export const DEFAULTS = {
   port: 8787,
-  host: "0.0.0.0",
+  /** Loopback by default; set 0.0.0.0 for direct LAN / public-IP access. */
+  host: "127.0.0.1",
   timeoutMs: 120000,
   maxBytes: 1048576,
   autostart: false,

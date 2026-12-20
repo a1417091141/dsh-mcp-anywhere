@@ -37,7 +37,7 @@ The plugin's intro and panel on the DSH Plugins page, where the gateway is start
 - **Full log** — every call is also appended to `calls-full-log.jsonl` in the state directory; the panel shows its size, can browse the latest 150 entries in place (localized tool names, local times, parameter and result summaries), open the raw file, or clear it.
 - **Gateway settings** — port, bind address, command timeout, max response bytes, public address, gateway directory, start-on-boot. Port and bind changes need a gateway restart to take effect.
 
-## Tools (62)
+## Tools (63)
 
 - **Files & system**: sys_info, list_dir, read_text, write_text, read_file_base64 / write_file_base64 (chunked binary read/write with offsets and whole-file SHA256), download_url (stream a URL straight to a file on the PC with SHA256 check), stat_path, search_text, find_files, file_hash, zip_compress, zip_extract, move_path, copy_path, delete_path, shell (background: true returns a jobId at once), job_status, job_kill
 - **DSH**: dsh_run, dsh_sessions

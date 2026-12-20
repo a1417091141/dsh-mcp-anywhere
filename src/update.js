@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
-import { stateDir, resolveGatewayDir } from "./gateway.js";
+import { stateDir, resolveGatewayDir, readToken } from "./gateway.js";
 
 const REPO = "a1417091141/dsh-mcp-anywhere";
 const pluginRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -143,7 +143,9 @@ export async function applyUpdate() {
   try { settings = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")); } catch { /* defaults */ }
   let root = homedir();
   try {
-    const health = await fetch("http://127.0.0.1:" + (settings.port || 8787) + "/health", { signal: AbortSignal.timeout(2000) }).then((r) => r.json());
+    // /health only reports root to a caller with the token.
+    const token = readToken();
+    const health = await fetch("http://127.0.0.1:" + (settings.port || 8787) + "/health", { headers: token ? { Authorization: "Bearer " + token } : {}, signal: AbortSignal.timeout(2000) }).then((r) => r.json());
     if (health && health.root) root = health.root;
   } catch { /* gateway down: fall back to the home dir */ }
   const script = join(dir, "update-apply.cjs");

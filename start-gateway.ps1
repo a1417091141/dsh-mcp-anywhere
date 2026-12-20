@@ -3,6 +3,9 @@
 $ErrorActionPreference = 'Stop'
 $port = if ($env:DSH_MCP_PORT) { $env:DSH_MCP_PORT } else { 8787 }
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
+# This script opens the firewall for direct LAN / public-IP access, so it binds
+# all addresses unless DSH_MCP_HOST says otherwise (the gateway default is 127.0.0.1).
+if (-not $env:DSH_MCP_HOST) { $env:DSH_MCP_HOST = '0.0.0.0' }
 
 $ruleName = "dsh-mcp-anywhere $port"
 if (-not (Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) {
