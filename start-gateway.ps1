@@ -19,6 +19,16 @@ $existing = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
   Where-Object { $_.CommandLine -like '*dshmcp*server.js*' }
 if ($existing) { Write-Host "already running (pid $($existing.ProcessId))"; return }
 
-Start-Process -FilePath "node" -ArgumentList "server.js" -WorkingDirectory $dir -WindowStyle Hidden
+# Prefer Node.js on PATH. Falling back to the DeepSeek Harness exe works, but it
+# keeps DSH's install folder locked, so DSH cannot install its own updates.
+$exe = (Get-Command node -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if (-not $exe) {
+  $exe = @("D:\DeepSeek Harness", "$env:ProgramFiles\DeepSeek Harness", "$env:LOCALAPPDATA\Programs\DeepSeek Harness") |
+    ForEach-Object { Join-Path $_ 'DeepSeek Harness.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if (-not $exe) { throw 'Node.js not found: install Node.js (or DeepSeek Harness as a fallback runtime)' }
+  $env:ELECTRON_RUN_AS_NODE = '1'
+  Write-Host "Node.js not on PATH; using $exe (DSH cannot self-update while the gateway runs on it)"
+}
+Start-Process -FilePath $exe -ArgumentList "server.js" -WorkingDirectory $dir -WindowStyle Hidden
 Write-Host "started; token in $env:USERPROFILE\.dsh\dsh-mcp-anywhere\token.txt"
 Write-Host "health: http://127.0.0.1:$port/health"

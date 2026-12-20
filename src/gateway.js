@@ -5,6 +5,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createConnection } from "node:net";
 import { fileURLToPath } from "node:url";
+import { findSystemNode } from "./node-runtime.js";
 
 /**
  * All gateway facts live in one directory so this plugin, the gateway process
@@ -214,7 +215,11 @@ export function startGateway({ dir = DEFAULT_DIR, port = DEFAULT_PORT, host, tim
   if (maxBytes) env.DSH_MCP_MAX_BYTES = String(maxBytes);
   if (browserHeadless) env.DSH_MCP_BROWSER_HEADLESS = "1";
   env.DSH_MCP_CURSOR_INDICATOR = cursorIndicator === false ? "0" : "1";
-  const child = spawn(process.execPath, ["server.js"], {
+  // Prefer a system Node.js: running server.js on the DSH exe keeps DSH's
+  // install folder locked, which stops DSH from installing its own updates.
+  const runtime = findSystemNode() || process.execPath;
+  if (runtime !== process.execPath) delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(runtime, ["server.js"], {
     cwd: dir,
     env,
     detached: true,

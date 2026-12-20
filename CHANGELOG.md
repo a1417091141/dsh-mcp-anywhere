@@ -2,6 +2,11 @@
 
 本项目的所有重要变更都记录在这里。版本号遵循语义化版本；日期为发布日期（Asia/Shanghai）。
 
+## [Unreleased]
+
+### 改进
+- 网关优先用系统 Node.js 运行（PATH 里的 `node`），不再用 DeepSeek Harness 的 exe 或其自带 node.exe：后者会锁住 DSH 安装目录，导致 DSH 无法自动更新。涉及面板启动网关、开机自启脚本（boot-start.cmd）和 `start-gateway.ps1`；找不到系统 Node 时仍回退到 DSH 运行时。
+
 ## [1.6.3] - 2026-12-21
 
 工具数：63（另有展开入口 gateway_tools）。v1.6.2 之后的全部改动。

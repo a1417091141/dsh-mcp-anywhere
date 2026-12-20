@@ -2,13 +2,15 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { stateDir } from "./gateway.js";
+import { findSystemNode, isPlainNode } from "./node-runtime.js";
 
 /**
  * Boot autostart: a Windows scheduled task that launches the gateway at
  * logon, without needing DSH to be opened first. The task runs a hidden
  * VBScript launcher (no console window) that runs a .cmd shim; the .cmd
- * sets the env (ELECTRON_RUN_AS_NODE etc.) and runs server.js on the host
- * runtime. Env must be set inside the .cmd: WScript.Shell Environment
+ * sets the env and runs server.js on a system Node.js when one is on PATH,
+ * else on DSH's bundled node.exe, else on the host runtime (with
+ * ELECTRON_RUN_AS_NODE). Env must be set inside the .cmd: WScript.Shell Environment
  * values do not reach the child process, which made the DSH GUI open.
  */
 const TASK_NAME = "DshMcpAnywhereBoot";
@@ -20,21 +22,24 @@ function shimPath() {
 function writeShim(settings) {
   const dir = stateDir();
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const env = [
-    ["ELECTRON_RUN_AS_NODE", "1"],
+  // Prefer a system Node.js: running from DSH's install folder (its exe or
+  // its bundled node.exe) locks that folder and blocks DSH's own updates.
+  // Next, DSH's bundled node.exe: the DSH GUI exe ignores
+  // ELECTRON_RUN_AS_NODE when launched cold, opening the DSH window.
+  const bundledNode = join(dirname(process.execPath), "resources", "runtime", "primary-runtime", "dependencies", "node", "bin", "node.exe");
+  const runtime = findSystemNode() || (existsSync(bundledNode) ? bundledNode : process.execPath);
+  const env = [];
+  if (!isPlainNode(runtime)) env.push(["ELECTRON_RUN_AS_NODE", "1"]);
+  env.push(
     ["DSH_MCP_PORT", settings.port],
     ["DSH_MCP_HOST", settings.host],
     ["DSH_MCP_TIMEOUT_MS", settings.timeoutMs],
     ["DSH_MCP_MAX_BYTES", settings.maxBytes],
     ["DSH_MCP_DANGER_POLICY", settings.dangerPolicy],
     ["DSH_MCP_CURSOR_INDICATOR", settings.cursorIndicator === false ? "0" : "1"],
-  ];
+  );
   if (settings.browserHeadless) env.push(["DSH_MCP_BROWSER_HEADLESS", "1"]);
   const cmdPath = join(dir, "boot-start.cmd");
-  // Prefer DSH's bundled node.exe: the DSH GUI exe ignores
-  // ELECTRON_RUN_AS_NODE when launched cold, opening the DSH window.
-  const bundledNode = join(dirname(process.execPath), "resources", "runtime", "primary-runtime", "dependencies", "node", "bin", "node.exe");
-  const runtime = existsSync(bundledNode) ? bundledNode : process.execPath;
   const cmd = [
     "@echo off",
     ...env.map(([k, v]) => "set " + k + "=" + v),
