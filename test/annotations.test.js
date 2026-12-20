@@ -29,11 +29,26 @@ test("every tool declares all four hints as booleans", () => {
 test("known destructive tools are labelled destructive", () => {
   const { list } = tools();
   for (const name of ["delete_path", "shell", "kill_process", "write_text", "write_file_base64", "move_path", "dsh_run", "browser_eval",
-    "screenshot", "screenshot_window", "find_on_screen", "find_color", "find_image"]) {
+    "screenshot"]) {
     assert.equal(list[name].annotations.destructiveHint, true, name);
     assert.equal(list[name].annotations.readOnlyHint, false, name);
     assert.match(list[name].description, /destructive|irreversible|lost/i, name + " description should say it is destructive");
   }
+});
+
+test("in-memory screen tools are not destructive", () => {
+  const { list } = tools();
+  for (const name of ["find_on_screen", "find_color", "find_image"]) {
+    assert.equal(list[name].annotations.readOnlyHint, true, name);
+    assert.equal(list[name].annotations.destructiveHint, false, name);
+    assert.doesNotMatch(list[name].description, /temporary|temp folder/i, name);
+  }
+  // screenshot_window changes window focus/state, so it is not read-only, but nothing is lost.
+  const sw = list.screenshot_window;
+  assert.equal(sw.annotations.readOnlyHint, false);
+  assert.equal(sw.annotations.destructiveHint, false);
+  assert.match(sw.description, /focus/i);
+  assert.doesNotMatch(sw.description, /temporary|temp folder/i);
 });
 
 test("read-only tools stay read-only", () => {

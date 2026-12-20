@@ -97,7 +97,10 @@ public static class Desk {
   }
   public static string FindColor(string path, int tr, int tg, int tb, int tol, int maxResults) {
     using (var fs = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read))
-    using (var bmp = new System.Drawing.Bitmap(fs)) {
+    using (var bmp = new System.Drawing.Bitmap(fs)) return FindColorIn(bmp, tr, tg, tb, tol, maxResults);
+  }
+  public static string FindColorIn(System.Drawing.Bitmap bmp, int tr, int tg, int tb, int tol, int maxResults) {
+    {
       int w = bmp.Width, h = bmp.Height;
       var rect = new System.Drawing.Rectangle(0, 0, w, h);
       var data = bmp.LockBits(rect, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
@@ -119,8 +122,10 @@ public static class Desk {
   }
   public static string FindImage(string hayPath, string tplPath, double threshold, int maxResults) {
     using (var fs1 = new System.IO.FileStream(hayPath, System.IO.FileMode.Open, System.IO.FileAccess.Read))
+    using (var hay = new System.Drawing.Bitmap(fs1)) return FindImageIn(hay, tplPath, threshold, maxResults);
+  }
+  public static string FindImageIn(System.Drawing.Bitmap hay, string tplPath, double threshold, int maxResults) {
     using (var fs2 = new System.IO.FileStream(tplPath, System.IO.FileMode.Open, System.IO.FileAccess.Read))
-    using (var hay = new System.Drawing.Bitmap(fs1))
     using (var tpl = new System.Drawing.Bitmap(fs2)) {
       int hw = hay.Width, hh = hay.Height, tw = tpl.Width, th = tpl.Height;
       if (tw > hw || th > hh) return "|0";
@@ -296,26 +301,27 @@ function runPsHelper(config, script, env, timeoutMs) {
   });
 }
 
-async function runPs(config, script, env = {}, { sta = false, timeoutMs = 60000 } = {}) {
+async function runPs(config, script, env = {}, { sta = false, timeoutMs = 60000, maxBytes } = {}) {
   if (process.platform !== "win32") throw new Error("desktop tools require Windows");
   const stripped = script.split(CS_ADDTYPE_LINE).join("");
   try {
     return await runPsHelper(config, stripped, env, timeoutMs);
   } catch (e) {
     if (/timed out/.test(e.message || "")) throw e;
-    return runPsOnce(config, script, env, { sta, timeoutMs });
+    return runPsOnce(config, script, env, { sta, timeoutMs, maxBytes });
   }
 }
 
-async function runPsOnce(config, script, env = {}, { sta = false, timeoutMs = 60000 } = {}) {
+async function runPsOnce(config, script, env = {}, { sta = false, timeoutMs = 60000, maxBytes = 8 * 1024 * 1024 } = {}) {
   if (process.platform !== "win32") throw new Error("desktop tools require Windows");
   const r = await runProcess("powershell.exe", [...(sta ? PS_ARGS_STA : PS_ARGS), script], {
     cwd: config.root,
     timeoutMs,
-    maxBytes: 8 * 1024 * 1024,
+    maxBytes,
     env,
   });
   if (r.timedOut) throw new Error("powershell timed out after " + timeoutMs + "ms");
+  if (r.truncated) throw new Error("powershell output exceeded " + maxBytes + " bytes");
   const out = (r.stdout || "").trim();
   if (r.exitCode !== 0) {
     throw new Error("powershell failed (" + r.exitCode + "): " + ((r.stderr || "").trim() || out).slice(0, 600));
@@ -901,8 +907,8 @@ Write-Output 'ok'
     "screenshot_window",
     {
       title: "Screenshot one window",
-      annotations: { title: "Screenshot one window", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-      description: "Bring a window to the front and capture its rectangle as an image — cheaper than a full-screen screenshot when you only need one window. Find the window by title substring (see list_windows). Defaults are token-lean (maxWidth 1024, jpeg q55); scale=0.75 shrinks further and usually stays legible. Changes which window has focus. Destructive side effect: writes a temporary image file in the system temp folder and deletes it after use. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
+      annotations: { title: "Screenshot one window", readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: "Bring a window to the front and capture its rectangle as an image — cheaper than a full-screen screenshot when you only need one window. Find the window by title substring (see list_windows). Defaults are token-lean (maxWidth 1024, jpeg q55); scale=0.75 shrinks further and usually stays legible. Not read-only: it brings the window to the front (SW_RESTORE, which also un-maximizes a maximized window) and changes which window has focus; nothing is closed or lost. The image is encoded in memory; nothing is written to disk. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         title: z.string(),
         maxWidth: z.number().int().min(16).max(7680).optional().describe("Downscale if wider than this (default 1024)"),
@@ -914,7 +920,6 @@ Write-Output 'ok'
     async ({ title, maxWidth, scale, format, quality }) => {
       try {
         const fmt = format === "png" ? "png" : "jpeg";
-        const outPath = join(tmpdir(), "dsk-win-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + "." + fmt);
         const out = await runPs(config, CS_PRELUDE + `
 $p = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like ("*" + $env:DSK_TITLE + "*") } | Select-Object -First 1
 if (-not $p) { throw "window not found: " + $env:DSK_TITLE }
@@ -954,17 +959,25 @@ if ($env:DSK_FMT -eq 'jpeg') {
   $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
   $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
   $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]([int]$env:DSK_QUALITY))
-  $bmp.Save($env:DSK_OUT, $codec, $ep)
+  $ms = New-Object System.IO.MemoryStream
+  $bmp.Save($ms, $codec, $ep)
 } else {
-  $bmp.Save($env:DSK_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+  $ms = New-Object System.IO.MemoryStream
+  $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
 }
 $info = @{ title = $p.MainWindowTitle; handle = $h; x = $x; y = $y; width = $w; height = $hh; imageWidth = $bmp.Width; imageHeight = $bmp.Height }
 $bmp.Dispose()
+$img64 = [Convert]::ToBase64String($ms.ToArray())
+$ms.Dispose()
 Write-Output ($info | ConvertTo-Json -Compress)
-`, { ...csEnv(), DSK_TITLE: title, DSK_OUT: outPath, DSK_MAXW: String(maxWidth ?? 1024), DSK_FMT: fmt, DSK_QUALITY: String(quality ?? 55), ...(scale ? { DSK_SCALE: String(scale) } : {}) });
-        const info = parseJson(out, {});
-        const buf = await readFile(outPath);
-        await unlink(outPath).catch(() => {});
+Write-Output $img64
+`, { ...csEnv(), DSK_TITLE: title, DSK_MAXW: String(maxWidth ?? 1024), DSK_FMT: fmt, DSK_QUALITY: String(quality ?? 55), ...(scale ? { DSK_SCALE: String(scale) } : {}) }, { maxBytes: 256 * 1024 * 1024 });
+        // Last line is the base64 image, the line before it the JSON metadata.
+        const lines = out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        const img64 = lines.pop() || "";
+        const info = parseJson(lines.pop() || "", {});
+        const buf = Buffer.from(img64, "base64");
+        if (!buf.length) throw new Error("screenshot_window returned no image data");
         return {
           content: [
             { type: "image", data: buf.toString("base64"), mimeType: fmt === "jpeg" ? "image/jpeg" : "image/png" },
@@ -979,13 +992,12 @@ Write-Output ($info | ConvertTo-Json -Compress)
     "find_on_screen",
     {
       title: "Find text on screen (OCR)",
-      annotations: { title: "Find text on screen (OCR)", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-      description: "OCR the whole screen with the built-in Windows OCR engine (the capture is upscaled first, which reads small text far better) and return matches for the given text: whole lines plus individual words, each with center coordinates. Coordinates are virtual-screen pixels, ready for mouse_click. Destructive side effect: writes a temporary image file in the system temp folder and deletes it after use. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
+      annotations: { title: "Find text on screen (OCR)", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: "OCR the whole screen with the built-in Windows OCR engine (the capture is upscaled first, which reads small text far better) and return matches for the given text: whole lines plus individual words, each with center coordinates. Coordinates are virtual-screen pixels, ready for mouse_click. The capture stays in memory; nothing is written to disk. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: { text: z.string() },
     },
     async ({ text: needle }) => {
       try {
-        const outPath = join(tmpdir(), "dsk-ocr-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + ".png");
         const out = await runPs(config, `
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
@@ -1005,18 +1017,18 @@ if ($scale -gt 1.01) {
   $bmp.Dispose()
   $bmp = $bmp2
 } else { $scale = 1.0 }
-$bmp.Save($env:DSK_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+$ms = New-Object System.IO.MemoryStream
+$bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
 $bmp.Dispose()
+$ms.Position = 0
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
 $null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType = WindowsRuntime]
 $null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics.Imaging, ContentType = WindowsRuntime]
 $null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
 $null = [Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType = WindowsRuntime]
 $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq "AsTask" -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -like 'IAsyncOperation*' })[0]
 function AwaitOp($op, $type) { $task = $asTaskGeneric.MakeGenericMethod($type).Invoke($null, @($op)); $task.Wait(-1) | Out-Null; return $task.Result }
-$file = AwaitOp ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:DSK_OUT)) ([Windows.Storage.StorageFile])
-$stream = AwaitOp ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+$stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($ms)
 $decoder = AwaitOp ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
 $bitmap = AwaitOp ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
 $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
@@ -1039,9 +1051,9 @@ foreach ($line in $result.Lines) {
     }
   }
 }
+$ms.Dispose()
 Write-Output (@{ found = $matches.Count; matches = $matches } | ConvertTo-Json -Depth 4 -Compress)
-`, { DSK_OUT: outPath, DSK_TEXT_B64: b64(needle) }, { timeoutMs: 90000 });
-        await unlink(outPath).catch(() => {});
+`, { DSK_TEXT_B64: b64(needle) }, { timeoutMs: 90000 });
         return text(parseJson(out, out));
       } catch (e) { return failure(e); }
     },
@@ -1052,8 +1064,8 @@ Write-Output (@{ found = $matches.Count; matches = $matches } | ConvertTo-Json -
     "find_color",
     {
       title: "Find a color on screen",
-      annotations: { title: "Find a color on screen", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-      description: "Capture the screen and find pixels of a given color (#RRGGBB) with a per-channel tolerance. Returns the first match points and the total number of matching pixels. Destructive side effect: writes a temporary image file in the system temp folder and deletes it after use. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
+      annotations: { title: "Find a color on screen", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: "Capture the screen and find pixels of a given color (#RRGGBB) with a per-channel tolerance. Returns the first match points and the total number of matching pixels. The capture stays in memory; nothing is written to disk. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         color: z.string().describe("#RRGGBB"),
         tolerance: z.number().int().min(0).max(255).optional().describe("Per-channel tolerance, default 12"),
@@ -1065,7 +1077,6 @@ Write-Output (@{ found = $matches.Count; matches = $matches } | ConvertTo-Json -
         const m = /^#?([0-9a-fA-F]{6})$/.exec(String(color).trim());
         if (!m) throw new Error("color must be #RRGGBB");
         const rgb = parseInt(m[1], 16);
-        const outPath = join(tmpdir(), "dsk-color-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + ".png");
         const out = await runPs(config, CS_PRELUDE + `
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
@@ -1074,16 +1085,13 @@ $bmp = New-Object System.Drawing.Bitmap($vs.Width, $vs.Height)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen($vs.X, $vs.Y, 0, 0, $bmp.Size)
 $g.Dispose()
-$bmp.Save($env:DSK_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+$res = [Desk]::FindColorIn($bmp, [int]$env:DSK_R, [int]$env:DSK_G, [int]$env:DSK_B, [int]$env:DSK_TOL, [int]$env:DSK_MAX)
 $bmp.Dispose()
-
-$res = [Desk]::FindColor($env:DSK_OUT, [int]$env:DSK_R, [int]$env:DSK_G, [int]$env:DSK_B, [int]$env:DSK_TOL, [int]$env:DSK_MAX)
 $parts = $res -split '\\|'
 $hits = @()
 if ($parts[0]) { foreach ($h in ($parts[0] -split ';')) { $xy = $h -split ','; $hits += @{ x = [int]$xy[0] + $vs.X; y = [int]$xy[1] + $vs.Y } } }
 Write-Output (@{ matches = $hits; totalMatches = [long]$parts[1] } | ConvertTo-Json -Depth 3 -Compress)
-`, { ...csEnv(), DSK_OUT: outPath, DSK_R: String((rgb >> 16) & 255), DSK_G: String((rgb >> 8) & 255), DSK_B: String(rgb & 255), DSK_TOL: String(tolerance ?? 12), DSK_MAX: String(maxResults ?? 50) }, { timeoutMs: 90000 });
-        await unlink(outPath).catch(() => {});
+`, { ...csEnv(), DSK_R: String((rgb >> 16) & 255), DSK_G: String((rgb >> 8) & 255), DSK_B: String(rgb & 255), DSK_TOL: String(tolerance ?? 12), DSK_MAX: String(maxResults ?? 50) }, { timeoutMs: 90000 });
         return text(parseJson(out, out));
       } catch (e) { return failure(e); }
     },
@@ -1093,8 +1101,8 @@ Write-Output (@{ matches = $hits; totalMatches = [long]$parts[1] } | ConvertTo-J
     "find_image",
     {
       title: "Find an image on screen",
-      annotations: { title: "Find an image on screen", readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-      description: "Template matching: locate a small reference image (a PNG/JPG file on this PC, e.g. a cropped button icon) on the screen. Returns match centers with similarity scores (1 = identical). Destructive side effect: writes a temporary image file in the system temp folder and deletes it after use. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
+      annotations: { title: "Find an image on screen", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      description: "Template matching: locate a small reference image (a PNG/JPG file on this PC, e.g. a cropped button icon) on the screen. Returns match centers with similarity scores (1 = identical). The capture stays in memory; nothing is written to disk. Runs through the gateway's PowerShell helper process (powershell.exe) on this PC.",
       inputSchema: {
         image: z.string().describe("Absolute path of the reference image on this PC"),
         threshold: z.number().min(0.5).max(1).optional().describe("Minimum similarity, default 0.92"),
@@ -1103,27 +1111,23 @@ Write-Output (@{ matches = $hits; totalMatches = [long]$parts[1] } | ConvertTo-J
     },
     async ({ image, threshold, maxResults }) => {
       try {
-        const outPath = join(tmpdir(), "dsk-img-" + Date.now() + "-" + Math.floor(Math.random() * 1e9) + ".png");
         const out = await runPs(config, CS_PRELUDE + `
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
+$tplBmp = [System.Drawing.Bitmap]::new($env:DSK_TPL)
+$tw = $tplBmp.Width; $th = $tplBmp.Height; $tplBmp.Dispose()
 $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
 $bmp = New-Object System.Drawing.Bitmap($vs.Width, $vs.Height)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen($vs.X, $vs.Y, 0, 0, $bmp.Size)
 $g.Dispose()
-$bmp.Save($env:DSK_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+$res = [Desk]::FindImageIn($bmp, $env:DSK_TPL, [double]$env:DSK_TH, [int]$env:DSK_MAX)
 $bmp.Dispose()
-
-$tplBmp = [System.Drawing.Bitmap]::new($env:DSK_TPL)
-$tw = $tplBmp.Width; $th = $tplBmp.Height; $tplBmp.Dispose()
-$res = [Desk]::FindImage($env:DSK_OUT, $env:DSK_TPL, [double]$env:DSK_TH, [int]$env:DSK_MAX)
 $parts = $res -split '\\|'
 $hits = @()
 if ($parts[0]) { foreach ($h in ($parts[0] -split ';')) { $v = $h -split ','; $hits += @{ x = [int]$v[0] + [int]($tw / 2) + $vs.X; y = [int]$v[1] + [int]($th / 2) + $vs.Y; similarity = [double]$v[2] } } }
 Write-Output (@{ matches = $hits; template = @{ width = $tw; height = $th } } | ConvertTo-Json -Depth 3 -Compress)
-`, { ...csEnv(), DSK_OUT: outPath, DSK_TPL: image, DSK_TH: String(threshold ?? 0.92), DSK_MAX: String(maxResults ?? 5) }, { timeoutMs: 120000 });
-        await unlink(outPath).catch(() => {});
+`, { ...csEnv(), DSK_TPL: image, DSK_TH: String(threshold ?? 0.92), DSK_MAX: String(maxResults ?? 5) }, { timeoutMs: 120000 });
         return text(parseJson(out, out));
       } catch (e) { return failure(e); }
     },
